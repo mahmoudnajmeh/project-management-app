@@ -109,7 +109,6 @@ class ProjectTest {
         try {
             Thread.sleep(10);
         } catch (InterruptedException e) {
-            // ignore
         }
 
         project.onUpdate();

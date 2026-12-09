@@ -469,7 +469,7 @@ class AccountServiceImplTest {
 
     @Test
     void updateProfilePictureFileTooLarge() {
-        byte[] largeContent = new byte[11 * 1024 * 1024]; // 11MB
+        byte[] largeContent = new byte[11 * 1024 * 1024];
         MultipartFile largeFile = new MockMultipartFile("file", "large.jpg", "image/jpeg", largeContent);
 
         Exception exception = assertThrows(RuntimeException.class, () -> {

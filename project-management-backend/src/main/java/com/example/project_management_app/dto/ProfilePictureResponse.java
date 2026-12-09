@@ -13,7 +13,6 @@ public class ProfilePictureResponse {
         this.fileUrl = fileUrl;
     }
 
-    // Getters and Setters
     public String getMessage() { return message; }
     public void setMessage(String message) { this.message = message; }
     public String getFileName() { return fileName; }

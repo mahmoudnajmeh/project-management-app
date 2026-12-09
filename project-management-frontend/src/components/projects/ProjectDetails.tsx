@@ -1,3 +1,6 @@
+import { usePersistentState } from '../../hooks/usePersistentState';
+import { oneOf } from '../../utils/uiPreferences';
+import { getProfilePictureUrl } from '../../utils/profilePicture';
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Calendar, ChevronLeft, Edit, Trash2, CheckCircle, MoreVertical } from 'lucide-react';
@@ -17,7 +20,7 @@ const ProjectDetails: React.FC = () => {
   const [project, setProject] = useState<any>(null);
   const [tasks, setTasks] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'overview' | 'tasks' | 'team'>('overview');
+  const [activeTab, setActiveTab] = usePersistentState<'overview' | 'tasks' | 'team'>(`projects.${id}.tab`, 'overview', oneOf(['overview', 'tasks', 'team']));
   const [isDeleting, setIsDeleting] = useState(false);
   const [isConfirmDeleteModalOpen, setIsConfirmDeleteModalOpen] = useState(false);
 
@@ -134,29 +137,6 @@ const ProjectDetails: React.FC = () => {
     return `${firstName?.[0] || ''}${lastName?.[0] || ''}`.toUpperCase() || 'U';
   };
 
-  const getProfilePictureUrl = (user: any) => {
-    if (!user) return null;
-    
-    const timestamp = Date.now();
-    
-    if (user.profilePictureFileName) {
-      return `http://localhost:8080/api/users/profile-picture/${user.profilePictureFileName}?t=${timestamp}`;
-    }
-    
-    if (user.profilePictureUrl && user.profilePictureUrl.startsWith('http')) {
-      return `${user.profilePictureUrl}?t=${timestamp}`;
-    }
-    
-    if (user.profilePictureUrl && !user.profilePictureUrl.startsWith('http')) {
-      return `http://localhost:8080${user.profilePictureUrl}?t=${timestamp}`;
-    }
-    
-    if (user.profilePicturePath) {
-      return `http://localhost:8080${user.profilePicturePath}?t=${timestamp}`;
-    }
-    
-    return null;
-  };
 
   const renderUserAvatar = (user: any, size: 'sm' | 'md' | 'lg' = 'md') => {
     const sizes = {

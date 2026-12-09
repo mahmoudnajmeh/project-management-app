@@ -1,3 +1,4 @@
+import { getProfilePictureUrl } from '../../utils/profilePicture';
 import React, { useState } from 'react';
 import { Calendar, FolderKanban, MoreVertical, CheckCircle, Trash2 } from 'lucide-react';
 import type { Project } from '../../types/project';
@@ -77,29 +78,6 @@ const ProjectCard: React.FC<ProjectCardProps> = ({ project, viewMode = 'grid' })
     return `${firstName?.[0] || ''}${lastName?.[0] || ''}`.toUpperCase() || 'U';
   };
 
-  const getProfilePictureUrl = (user: any) => {
-    if (!user) return null;
-    
-    const timestamp = Date.now();
-    
-    if (user.profilePictureFileName) {
-      return `http://localhost:8080/api/users/profile-picture/${user.profilePictureFileName}?t=${timestamp}`;
-    }
-    
-    if (user.profilePictureUrl && user.profilePictureUrl.startsWith('http')) {
-      return `${user.profilePictureUrl}?t=${timestamp}`;
-    }
-    
-    if (user.profilePictureUrl && !user.profilePictureUrl.startsWith('http')) {
-      return `http://localhost:8080${user.profilePictureUrl}?t=${timestamp}`;
-    }
-    
-    if (user.profilePicturePath) {
-      return `http://localhost:8080${user.profilePicturePath}?t=${timestamp}`;
-    }
-    
-    return null;
-  };
 
   const renderUserAvatar = (user: any) => {
     const profilePictureUrl = getProfilePictureUrl(user);
@@ -145,12 +123,12 @@ const ProjectCard: React.FC<ProjectCardProps> = ({ project, viewMode = 'grid' })
   if (viewMode === 'list') {
     return (
       <>
-        <Card hover className="flex items-center justify-between p-4">
-          <div className="flex items-center space-x-4 flex-1">
+        <Card hover className="flex flex-col items-stretch gap-4 p-4 xl:flex-row xl:items-center xl:justify-between">
+          <div className="flex min-w-0 flex-1 items-center space-x-4">
             <div className="h-10 w-10 rounded-lg bg-primary-100 dark:bg-primary-900 flex items-center justify-center">
               <FolderKanban className="h-5 w-5 text-primary-600 dark:text-primary-400" />
             </div>
-            <div className="flex-1">
+            <div className="min-w-0 flex-1">
               <h3 className="font-semibold text-gray-900 dark:text-white">
                 {project.name}
               </h3>
@@ -159,7 +137,7 @@ const ProjectCard: React.FC<ProjectCardProps> = ({ project, viewMode = 'grid' })
               </p>
             </div>
           </div>
-          <div className="flex items-center space-x-6">
+          <div className="flex flex-wrap items-center gap-3 sm:gap-6">
             <div className="text-center">
               <p className="text-sm text-gray-600 dark:text-gray-400">Progress</p>
               <p className="text-lg font-semibold text-gray-900 dark:text-white">
@@ -178,7 +156,7 @@ const ProjectCard: React.FC<ProjectCardProps> = ({ project, viewMode = 'grid' })
                 {project.status.replace('_', ' ')}
               </span>
             </div>
-            <div className="relative">
+            <div className="relative ml-auto">
               <button
                 onClick={() => setShowActions(!showActions)}
                 className="p-1 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"

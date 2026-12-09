@@ -1,3 +1,5 @@
+import { createPortal } from 'react-dom';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '../../utils/helpers';
@@ -19,6 +21,7 @@ const Modal: React.FC<ModalProps> = ({
   size = 'md',
   closeOnOverlayClick = true,
 }) => {
+  useBodyScrollLock(isOpen);
   useEffect(() => {
     const handleEscape = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -26,12 +29,10 @@ const Modal: React.FC<ModalProps> = ({
 
     if (isOpen) {
       document.addEventListener('keydown', handleEscape);
-      document.body.style.overflow = 'hidden';
     }
 
     return () => {
       document.removeEventListener('keydown', handleEscape);
-      document.body.style.overflow = 'unset';
     };
   }, [isOpen, onClose]);
 
@@ -44,9 +45,9 @@ const Modal: React.FC<ModalProps> = ({
     xl: 'max-w-4xl',
   };
 
-  return (
-    <div className="fixed inset-0 z-50 overflow-y-auto">
-      <div className="flex min-h-screen items-center justify-center p-4">
+  return createPortal(
+    <div className="fixed inset-0 z-[150] overflow-y-auto overscroll-contain">
+      <div className="flex min-h-full items-center justify-center p-2 sm:p-4">
         {/* Overlay */}
         <div
           className="fixed inset-0 bg-black bg-opacity-50 transition-opacity"
@@ -55,23 +56,27 @@ const Modal: React.FC<ModalProps> = ({
 
         {/* Modal */}
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={title}
           className={cn(
-            'relative z-10 w-full rounded-lg bg-white dark:bg-gray-800 shadow-xl transform transition-all',
+            'relative z-10 flex min-w-0 max-h-[calc(var(--app-viewport-height)-1rem)] sm:max-h-[calc(var(--app-viewport-height)-2rem)] w-full flex-col rounded-lg bg-white dark:bg-gray-800 shadow-xl transition-all',
             sizes[size]
           )}
         >
           {/* Header */}
           {(title || closeOnOverlayClick) && (
-            <div className="flex items-center justify-between border-b border-gray-200 dark:border-gray-700 px-6 py-4">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-gray-200 dark:border-gray-700 px-4 py-4 sm:px-6">
               {title && (
-                <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
+                <h3 className="min-w-0 text-lg font-semibold text-gray-900 dark:text-white">
                   {title}
                 </h3>
               )}
               {closeOnOverlayClick && (
                 <button
                   onClick={onClose}
-                  className="rounded-md p-1 text-gray-400 hover:text-gray-500 dark:hover:text-gray-300 focus:outline-none focus:ring-2 focus:ring-primary-500"
+                  aria-label="Close dialog"
+                  className="shrink-0 rounded-md p-1 text-gray-400 hover:text-gray-500 dark:hover:text-gray-300 focus:outline-none focus:ring-2 focus:ring-primary-500"
                 >
                   <X className="h-5 w-5" />
                 </button>
@@ -80,10 +85,11 @@ const Modal: React.FC<ModalProps> = ({
           )}
 
           {/* Content */}
-          <div className="px-6 py-4">{children}</div>
+          <div className="min-h-0 overflow-y-auto px-4 py-4 sm:px-6">{children}</div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };
 

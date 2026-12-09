@@ -140,8 +140,8 @@ const TaskCard: React.FC<TaskCardProps> = ({ task }) => {
     <>
       <Card hover className="p-4">
         <div className="flex items-start justify-between">
-          <div className="flex-1">
-            <div className="flex items-center gap-2 mb-2">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2 mb-2">
               <span className={`badge ${getStatusColor(task.status)}`}>
                 {task.status.replace('_', ' ')}
               </span>
@@ -163,15 +163,15 @@ const TaskCard: React.FC<TaskCardProps> = ({ task }) => {
               {task.description}
             </p>
 
-            <div className="flex items-center justify-between text-sm">
-              <div className="flex items-center space-x-4">
-                <div className="flex items-center text-gray-500 dark:text-gray-400">
+            <div className="flex flex-wrap items-start justify-between gap-3 text-sm">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+                <div className="flex min-w-0 max-w-full items-center text-gray-500 dark:text-gray-400">
                   <Calendar className="h-4 w-4 mr-1" />
                   <span>{formatDate(task.dueDate)}</span>
                 </div>
-                <div className="flex items-center text-gray-500 dark:text-gray-400">
+                <div className="flex min-w-0 max-w-full items-center text-gray-500 dark:text-gray-400">
                   <User className="h-4 w-4 mr-1" />
-                  <span>
+                  <span className="min-w-0 break-words">
                     {task.assignedUser.firstName} {task.assignedUser.lastName}
                     {isCurrentUserAssigned && (
                       <span className="ml-1 text-xs text-primary-600 dark:text-primary-400">(You)</span>
@@ -179,8 +179,8 @@ const TaskCard: React.FC<TaskCardProps> = ({ task }) => {
                   </span>
                 </div>
               </div>
-              <div className="flex items-center space-x-2">
-                <span className="text-primary-600 dark:text-primary-400 font-medium">
+              <div className="ml-auto flex min-w-0 max-w-full items-center space-x-2">
+                <span className="min-w-0 break-words text-primary-600 dark:text-primary-400 font-medium">
                   {task.project.name}
                 </span>
                 {canModifyTask() && (

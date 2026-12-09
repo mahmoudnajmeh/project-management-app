@@ -1,3 +1,5 @@
+import { usePersistentState } from '../hooks/usePersistentState';
+import { oneOf, readSavedSetting } from '../utils/uiPreferences';
 import React, { useState } from 'react';
 import { 
   Bell, Globe, Users, Shield, ChevronRight, Download, Database, Lock
@@ -10,9 +12,10 @@ import Button from '../components/common/Button';
 const Settings: React.FC = () => {
   const { user } = useAuth();
   const { success } = useToast();
-  const [activeTab, setActiveTab] = useState('notifications');
+  const [savedTab, setActiveTab] = usePersistentState<string>('settings.tab', 'notifications', oneOf(['notifications', 'privacy', 'preferences', 'team']));
+  const activeTab = savedTab === 'team' && user?.role !== 'ROLE_ADMIN' ? 'notifications' : savedTab;
 
-  const [notifications, setNotifications] = useState({
+  const [notifications, setNotifications] = useState(() => readSavedSetting('notificationSettings', {
     emailNotifications: true,
     taskAssignments: true,
     taskComments: true,
@@ -21,32 +24,32 @@ const Settings: React.FC = () => {
     weeklyDigest: false,
     desktopNotifications: false,
     mentionAlerts: true,
-  });
+  }));
 
 
-  const [privacy, setPrivacy] = useState({
+  const [privacy, setPrivacy] = useState(() => readSavedSetting('privacySettings', {
     profileVisibility: 'team',
     showEmail: false,
     showActivity: true,
     allowTagging: true,
-  });
+  }));
 
-  const [sound, setSound] = useState({
+  const [sound, setSound] = useState(() => readSavedSetting('sound', {
     enabled: true,
     volume: 70,
-  });
+  }));
 
-  const [workingHours, setWorkingHours] = useState({
+  const [workingHours, setWorkingHours] = useState(() => readSavedSetting('workingHours', {
     enabled: false,
     start: '09:00',
     end: '17:00',
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     notifyOutside: true,
-  });
+  }));
 
-  const [language, setLanguage] = useState('en');
-  const [dateFormat, setDateFormat] = useState('MM/DD/YYYY');
-  const [firstDayOfWeek, setFirstDayOfWeek] = useState('monday');
+  const [language, setLanguage] = useState(() => readSavedSetting('language', 'en', oneOf(['en', 'es', 'fr', 'de', 'it', 'pt', 'nl', 'pl', 'ru', 'ja', 'ko', 'zh'])));
+  const [dateFormat, setDateFormat] = useState(() => readSavedSetting('dateFormat', 'MM/DD/YYYY', oneOf(['MM/DD/YYYY', 'DD/MM/YYYY', 'YYYY-MM-DD'])));
+  const [firstDayOfWeek, setFirstDayOfWeek] = useState(() => readSavedSetting('firstDayOfWeek', 'monday', oneOf(['monday', 'sunday', 'saturday'])));
 
   const tabs = [
     { id: 'notifications', label: 'Notifications', icon: Bell },

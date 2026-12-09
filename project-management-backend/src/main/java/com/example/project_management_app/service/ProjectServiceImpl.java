@@ -6,6 +6,7 @@ import com.example.project_management_app.entity.Team;
 import com.example.project_management_app.entity.User;
 import com.example.project_management_app.repository.ProjectRepository;
 import com.example.project_management_app.repository.TeamRepository;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -190,17 +191,17 @@ public class ProjectServiceImpl implements ProjectService {
             User currentUser = accountService.getCurrentUser();
             logger.info("Getting projects for user: {}", currentUser.getUsername());
 
-            List<Project> createdProjects = projectRepository.findByCreatedBy(currentUser);
+            List<Project> createdProjects = projectRepository.findByCreatedByAndCreatedByIsNotNull(currentUser);
             logger.info("Found {} projects created by user {}", createdProjects.size(), currentUser.getUsername());
 
-            List<Project> assignedProjects = projectRepository.findByTasksAssignedUser(currentUser);
+            List<Project> assignedProjects = userService.findProjectsWithAssignedTasks(currentUser);
             logger.info("Found {} projects assigned to user {}", assignedProjects.size(), currentUser.getUsername());
 
             List<Project> teamProjects = new ArrayList<>();
 
-            List<Team> userTeams = teamRepository.findByMemberId(currentUser.getId());
+            List<Team> userTeams = teamRepository.findByMembers_IdAndMembers_IdIsNotNull(currentUser.getId());
             for (Team team : userTeams) {
-                List<Project> teamProjectsList = projectRepository.findByTeam(team);
+                List<Project> teamProjectsList = projectRepository.findByTeamAndTeamIsNotNull(team);
                 teamProjects.addAll(teamProjectsList);
             }
             logger.info("Found {} projects from user's teams", teamProjects.size());
@@ -224,8 +225,8 @@ public class ProjectServiceImpl implements ProjectService {
         try {
             User currentUser = accountService.getCurrentUser();
 
-            List<Project> createdProjects = projectRepository.findByCreatedBy(currentUser);
-            List<Project> assignedProjects = projectRepository.findByTasksAssignedUser(currentUser);
+            List<Project> createdProjects = projectRepository.findByCreatedByAndCreatedByIsNotNull(currentUser);
+            List<Project> assignedProjects = userService.findProjectsWithAssignedTasks(currentUser);
 
             Set<Project> allProjects = new HashSet<>(createdProjects);
             allProjects.addAll(assignedProjects);

@@ -673,7 +673,7 @@ class TaskServiceImplTest {
     @Test
     void getTasksByProjectSuccess() {
         when(projectRepository.findById(2L)).thenReturn(Optional.of(project));
-        when(taskRepository.findByProject(project)).thenReturn(Arrays.asList(task1, task2));
+        when(taskRepository.findByProjectAndProjectIsNotNull(project)).thenReturn(Arrays.asList(task1, task2));
 
         List<Task> result = taskService.getTasksByProject(2L);
 
@@ -683,7 +683,7 @@ class TaskServiceImplTest {
         assertEquals(6L, result.get(1).getId());
 
         verify(projectRepository, times(1)).findById(2L);
-        verify(taskRepository, times(1)).findByProject(project);
+        verify(taskRepository, times(1)).findByProjectAndProjectIsNotNull(project);
     }
 
     @Test
@@ -696,13 +696,13 @@ class TaskServiceImplTest {
 
         assertEquals("Project not found", exception.getMessage());
         verify(projectRepository, times(1)).findById(99L);
-        verify(taskRepository, never()).findByProject(any());
+        verify(taskRepository, never()).findByProjectAndProjectIsNotNull(any());
     }
 
     @Test
     void getTasksByProjectEmpty() {
         when(projectRepository.findById(2L)).thenReturn(Optional.of(project));
-        when(taskRepository.findByProject(project)).thenReturn(Collections.emptyList());
+        when(taskRepository.findByProjectAndProjectIsNotNull(project)).thenReturn(Collections.emptyList());
 
         List<Task> result = taskService.getTasksByProject(2L);
 
@@ -710,7 +710,7 @@ class TaskServiceImplTest {
         assertTrue(result.isEmpty());
 
         verify(projectRepository, times(1)).findById(2L);
-        verify(taskRepository, times(1)).findByProject(project);
+        verify(taskRepository, times(1)).findByProjectAndProjectIsNotNull(project);
     }
 
     @Test
@@ -724,12 +724,12 @@ class TaskServiceImplTest {
 
         when(accountService.getCurrentUser()).thenReturn(assignedUser);
         when(userRepository.save(any(User.class))).thenReturn(assignedUser);
-        when(taskRepository.findByAssignedUser(assignedUser)).thenReturn(assignedTasks);
-        when(projectRepository.findByCreatedBy(assignedUser)).thenReturn(createdProjects);
-        when(taskRepository.findByProject(project)).thenReturn(projectTasks);
-        when(teamRepository.findByMemberId(assignedUser.getId())).thenReturn(userTeams);
-        when(projectRepository.findByTeam(team)).thenReturn(teamProjects);
-        when(projectRepository.findByTasksAssignedUser(assignedUser)).thenReturn(projectsWithAssignedTasks);
+        when(taskRepository.findByAssignedUserAndAssignedUserIsNotNull(assignedUser)).thenReturn(assignedTasks);
+        when(projectRepository.findByCreatedByAndCreatedByIsNotNull(assignedUser)).thenReturn(createdProjects);
+        when(taskRepository.findByProjectAndProjectIsNotNull(project)).thenReturn(projectTasks);
+        when(teamRepository.findByMembers_IdAndMembers_IdIsNotNull(assignedUser.getId())).thenReturn(userTeams);
+        when(projectRepository.findByTeamAndTeamIsNotNull(team)).thenReturn(teamProjects);
+        when(userService.findProjectsWithAssignedTasks(assignedUser)).thenReturn(projectsWithAssignedTasks);
 
         List<Task> result = taskService.getTasksByUser();
 
@@ -738,12 +738,12 @@ class TaskServiceImplTest {
 
         verify(accountService, times(1)).getCurrentUser();
         verify(userRepository, times(1)).save(assignedUser);
-        verify(taskRepository, times(1)).findByAssignedUser(assignedUser);
-        verify(projectRepository, times(1)).findByCreatedBy(assignedUser);
-        verify(taskRepository, times(3)).findByProject(project);
-        verify(teamRepository, times(1)).findByMemberId(assignedUser.getId());
-        verify(projectRepository, times(1)).findByTeam(team);
-        verify(projectRepository, times(1)).findByTasksAssignedUser(assignedUser);
+        verify(taskRepository, times(1)).findByAssignedUserAndAssignedUserIsNotNull(assignedUser);
+        verify(projectRepository, times(1)).findByCreatedByAndCreatedByIsNotNull(assignedUser);
+        verify(taskRepository, times(3)).findByProjectAndProjectIsNotNull(project);
+        verify(teamRepository, times(1)).findByMembers_IdAndMembers_IdIsNotNull(assignedUser.getId());
+        verify(projectRepository, times(1)).findByTeamAndTeamIsNotNull(team);
+        verify(userService, times(1)).findProjectsWithAssignedTasks(assignedUser);
     }
 
     @Test
@@ -754,44 +754,44 @@ class TaskServiceImplTest {
 
         when(accountService.getCurrentUser()).thenReturn(assignedUser);
         when(userRepository.save(any(User.class))).thenReturn(assignedUser);
-        when(taskRepository.findByAssignedUser(assignedUser)).thenReturn(assignedTasks);
-        when(projectRepository.findByCreatedBy(assignedUser)).thenReturn(createdProjects);
-        when(taskRepository.findByProject(project)).thenReturn(projectTasks);
-        when(teamRepository.findByMemberId(assignedUser.getId())).thenReturn(Collections.emptyList());
-        when(projectRepository.findByTasksAssignedUser(assignedUser)).thenReturn(Collections.emptyList());
+        when(taskRepository.findByAssignedUserAndAssignedUserIsNotNull(assignedUser)).thenReturn(assignedTasks);
+        when(projectRepository.findByCreatedByAndCreatedByIsNotNull(assignedUser)).thenReturn(createdProjects);
+        when(taskRepository.findByProjectAndProjectIsNotNull(project)).thenReturn(projectTasks);
+        when(teamRepository.findByMembers_IdAndMembers_IdIsNotNull(assignedUser.getId())).thenReturn(Collections.emptyList());
+        when(userService.findProjectsWithAssignedTasks(assignedUser)).thenReturn(Collections.emptyList());
 
         List<Task> result = taskService.getTasksByUser();
 
         assertNotNull(result);
         assertEquals(2, result.size());
 
-        verify(teamRepository, times(1)).findByMemberId(assignedUser.getId());
-        verify(projectRepository, never()).findByTeam(any());
+        verify(teamRepository, times(1)).findByMembers_IdAndMembers_IdIsNotNull(assignedUser.getId());
+        verify(projectRepository, never()).findByTeamAndTeamIsNotNull(any());
     }
 
     @Test
     void getTasksByUserNoProjects() {
         when(accountService.getCurrentUser()).thenReturn(assignedUser);
         when(userRepository.save(any(User.class))).thenReturn(assignedUser);
-        when(taskRepository.findByAssignedUser(assignedUser)).thenReturn(Collections.emptyList());
-        when(projectRepository.findByCreatedBy(assignedUser)).thenReturn(Collections.emptyList());
-        when(teamRepository.findByMemberId(assignedUser.getId())).thenReturn(Collections.emptyList());
-        when(projectRepository.findByTasksAssignedUser(assignedUser)).thenReturn(Collections.emptyList());
+        when(taskRepository.findByAssignedUserAndAssignedUserIsNotNull(assignedUser)).thenReturn(Collections.emptyList());
+        when(projectRepository.findByCreatedByAndCreatedByIsNotNull(assignedUser)).thenReturn(Collections.emptyList());
+        when(teamRepository.findByMembers_IdAndMembers_IdIsNotNull(assignedUser.getId())).thenReturn(Collections.emptyList());
+        when(userService.findProjectsWithAssignedTasks(assignedUser)).thenReturn(Collections.emptyList());
 
         List<Task> result = taskService.getTasksByUser();
 
         assertNotNull(result);
         assertTrue(result.isEmpty());
 
-        verify(taskRepository, times(1)).findByAssignedUser(assignedUser);
-        verify(projectRepository, times(1)).findByCreatedBy(assignedUser);
-        verify(teamRepository, times(1)).findByMemberId(assignedUser.getId());
-        verify(projectRepository, times(1)).findByTasksAssignedUser(assignedUser);
+        verify(taskRepository, times(1)).findByAssignedUserAndAssignedUserIsNotNull(assignedUser);
+        verify(projectRepository, times(1)).findByCreatedByAndCreatedByIsNotNull(assignedUser);
+        verify(teamRepository, times(1)).findByMembers_IdAndMembers_IdIsNotNull(assignedUser.getId());
+        verify(userService, times(1)).findProjectsWithAssignedTasks(assignedUser);
     }
 
     @Test
     void getTasksByAssignedUserSuccess() {
-        when(taskRepository.findByAssignedUser(assignedUser)).thenReturn(Arrays.asList(task1, task2));
+        when(taskRepository.findByAssignedUserAndAssignedUserIsNotNull(assignedUser)).thenReturn(Arrays.asList(task1, task2));
 
         List<Task> result = taskService.getTasksByAssignedUser(assignedUser);
 
@@ -800,18 +800,18 @@ class TaskServiceImplTest {
         assertEquals(2L, result.get(0).getId());
         assertEquals(6L, result.get(1).getId());
 
-        verify(taskRepository, times(1)).findByAssignedUser(assignedUser);
+        verify(taskRepository, times(1)).findByAssignedUserAndAssignedUserIsNotNull(assignedUser);
     }
 
     @Test
     void getTasksByAssignedUserEmpty() {
-        when(taskRepository.findByAssignedUser(assignedUser)).thenReturn(Collections.emptyList());
+        when(taskRepository.findByAssignedUserAndAssignedUserIsNotNull(assignedUser)).thenReturn(Collections.emptyList());
 
         List<Task> result = taskService.getTasksByAssignedUser(assignedUser);
 
         assertNotNull(result);
         assertTrue(result.isEmpty());
 
-        verify(taskRepository, times(1)).findByAssignedUser(assignedUser);
+        verify(taskRepository, times(1)).findByAssignedUserAndAssignedUserIsNotNull(assignedUser);
     }
 }

@@ -1,3 +1,5 @@
+import { usePersistentState } from '../../hooks/usePersistentState';
+import { oneOf } from '../../utils/uiPreferences';
 import React, { useState, useEffect } from 'react';
 import { Search, Filter, Plus, ListTodo, Calendar, RefreshCw } from 'lucide-react';
 import { useTasks } from '../../hooks/useTasks';
@@ -11,10 +13,10 @@ import type { Task } from '../../types/task';
 
 const TaskList: React.FC = () => {
   const { myTasks, isLoading, refetch } = useTasks();
-  const [viewMode, setViewMode] = useState<'list' | 'kanban'>('list');
+  const [viewMode, setViewMode] = usePersistentState<'list' | 'kanban'>('tasks.view', 'list', oneOf(['list', 'kanban']));
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [priorityFilter, setPriorityFilter] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = usePersistentState<string>('tasks.status', 'all', oneOf(['all', 'TODO', 'IN_PROGRESS', 'REVIEW', 'DONE']));
+  const [priorityFilter, setPriorityFilter] = usePersistentState<string>('tasks.priority', 'all', oneOf(['all', 'LOW', 'MEDIUM', 'HIGH', 'URGENT']));
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -95,7 +97,7 @@ const TaskList: React.FC = () => {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-4">
         <div className="bg-white dark:bg-gray-800 rounded-lg p-4 border border-gray-200 dark:border-gray-700">
           <p className="text-sm text-gray-600 dark:text-gray-400">To Do</p>
           <p className="text-2xl font-bold text-gray-900 dark:text-white">
@@ -137,7 +139,7 @@ const TaskList: React.FC = () => {
             leftIcon={<Search className="h-4 w-4 text-gray-400" />}
           />
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
@@ -163,7 +165,7 @@ const TaskList: React.FC = () => {
           <button className="p-2 border border-gray-300 dark:border-gray-700 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800">
             <Filter className="h-4 w-4" />
           </button>
-          <div className="flex border border-gray-300 dark:border-gray-700 rounded-lg overflow-hidden">
+          <div className="flex shrink-0 border border-gray-300 dark:border-gray-700 rounded-lg overflow-hidden">
             <button
               onClick={() => setViewMode('list')}
               className={`p-2 ${viewMode === 'list' ? 'bg-gray-100 dark:bg-gray-800' : ''}`}

@@ -1,3 +1,5 @@
+import { usePersistentState } from '../../hooks/usePersistentState';
+import { oneOf } from '../../utils/uiPreferences';
 import React, { useState } from 'react';
 import { Search, Filter, Grid, List, Plus, FolderKanban } from 'lucide-react';
 import { useProjects } from '../../hooks/useProjects';
@@ -9,9 +11,9 @@ import Modal from '../common/Modal';
 
 const ProjectList: React.FC = () => {
   const { myProjects, isLoading } = useProjects();
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [viewMode, setViewMode] = usePersistentState<'grid' | 'list'>('projects.view', 'grid', oneOf(['grid', 'list']));
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = usePersistentState<string>('projects.status', 'all', oneOf(['all', 'PLANNED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED']));
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
 
   const projectsArray = Array.isArray(myProjects) ? myProjects : [];
@@ -59,7 +61,7 @@ const ProjectList: React.FC = () => {
             leftIcon={<Search className="h-4 w-4 text-gray-400" />}
           />
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
@@ -74,7 +76,7 @@ const ProjectList: React.FC = () => {
           <button className="p-2 border border-gray-300 dark:border-gray-700 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800">
             <Filter className="h-4 w-4" />
           </button>
-          <div className="flex border border-gray-300 dark:border-gray-700 rounded-lg overflow-hidden">
+          <div className="flex shrink-0 border border-gray-300 dark:border-gray-700 rounded-lg overflow-hidden">
             <button
               onClick={() => setViewMode('grid')}
               className={`p-2 ${viewMode === 'grid' ? 'bg-gray-100 dark:bg-gray-800' : ''}`}
@@ -115,7 +117,7 @@ const ProjectList: React.FC = () => {
           </div>
         </div>
       ) : viewMode === 'grid' ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
           {filteredProjects.map((project) => (
             <ProjectCard key={project.id} project={project} />
           ))}

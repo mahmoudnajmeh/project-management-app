@@ -1,3 +1,6 @@
+import { usePersistentState } from '../../hooks/usePersistentState';
+import { oneOf } from '../../utils/uiPreferences';
+import { getProfilePictureUrl } from '../../utils/profilePicture';
 import React, { useState, useEffect } from 'react';
 import { Search, Filter, UserPlus, Mail as MailIcon, Users, Calendar, Shield, CheckSquare, Trash2, Edit, Camera, X } from 'lucide-react';
 import { usersApi } from '../../api/users';
@@ -45,8 +48,8 @@ const Team: React.FC = () => {
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [roleFilter, setRoleFilter] = useState('all');
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [roleFilter, setRoleFilter] = usePersistentState<string>('team.role', 'all', oneOf(['all', 'ROLE_USER', 'ROLE_ADMIN']));
+  const [statusFilter, setStatusFilter] = usePersistentState<string>('team.status', 'all', oneOf(['all', 'online', 'offline']));
   const [isLoading, setIsLoading] = useState(true);
   const [isAddMemberModalOpen, setIsAddMemberModalOpen] = useState(false);
   const [selectedMember, setSelectedMember] = useState<TeamMember | null>(null);
@@ -79,7 +82,7 @@ const Team: React.FC = () => {
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [teamToDelete, setTeamToDelete] = useState<Team | null>(null);
   
-  const [activeTab, setActiveTab] = useState<'members' | 'teams'>('members');
+  const [activeTab, setActiveTab] = usePersistentState<'members' | 'teams'>('team.tab', 'members', oneOf(['members', 'teams']));
 
   const [isAddToTeamModalOpen, setIsAddToTeamModalOpen] = useState(false);
   const [selectedTeamForAdd, setSelectedTeamForAdd] = useState<Team | null>(null);
@@ -162,15 +165,29 @@ const Team: React.FC = () => {
   };
 
   useEffect(() => {
+    if (!currentUser) return;
     fetchTeamMembers();
     fetchMyTeams();
-  }, []);
+  }, [currentUser?.id]);
 
   const fetchTeamMembers = async () => {
     try {
       setIsLoading(true);
-      const response = await usersApi.getAllUsers();
-      const transformedData = response.data.map((user: any) => ({
+      const response = await teamsApi.getMyTeams();
+      const visibleUsers = new Map<number, TeamMember>();
+      if (currentUser) {
+        visibleUsers.set(currentUser.id, currentUser as TeamMember);
+      }
+      for (const team of response.data as Team[]) {
+        if (team.createdBy) {
+          visibleUsers.set(team.createdBy.id, team.createdBy);
+        }
+        for (const member of team.members || []) {
+          visibleUsers.set(member.id, member);
+        }
+      }
+      const users = Array.from(visibleUsers.values());
+      const transformedData = users.map((user: any) => ({
         ...user,
         profilePictureFileName: user.profilePictureFileName ?? undefined,
         lastActivity: user.lastActivity || user.updatedAt,
@@ -443,27 +460,6 @@ const Team: React.FC = () => {
     return `${firstName?.[0] || ''}${lastName?.[0] || ''}`.toUpperCase() || 'U';
   };
 
-  const getProfilePictureUrl = (member: TeamMember) => {
-    const timestamp = Date.now();
-
-    if (member.profilePictureFileName) {
-      return `/api/users/profile-picture/${member.profilePictureFileName}?t=${timestamp}`;
-    }
-
-    if (member.profilePictureUrl && member.profilePictureUrl.startsWith('http')) {
-      return `${member.profilePictureUrl}?t=${timestamp}`;
-    }
-
-    if (member.profilePictureUrl && !member.profilePictureUrl.startsWith('http')) {
-      return `/api${member.profilePictureUrl}?t=${timestamp}`;
-    }
-
-    if (member.profilePicturePath) {
-      return `/api${member.profilePicturePath}?t=${timestamp}`;
-    }
-
-    return null;
-  };
 
   const getTeamPhotoUrl = (team: Team) => {
     console.log('Team photo data:', {
@@ -624,7 +620,7 @@ const Team: React.FC = () => {
         </nav>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-6 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-4">
         <div className="bg-white dark:bg-gray-800 rounded-lg p-4 border border-gray-200 dark:border-gray-700">
           <p className="text-sm text-gray-600 dark:text-gray-400">Total Members</p>
           <p className="text-2xl font-bold text-gray-900 dark:text-white">{stats.total}</p>
@@ -713,7 +709,7 @@ const Team: React.FC = () => {
             </div>
           </Card>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
             {filteredMembers.map((member) => {
               const profilePictureUrl = getProfilePictureUrl(member);
               const isOnline = getUserStatus(member);
@@ -763,9 +759,21 @@ const Team: React.FC = () => {
                           <p className="text-sm text-gray-600 dark:text-gray-400">
                             @{member.username}
                           </p>
+                          {member.id === currentUser?.id && (
+                            <span className="text-xs font-medium text-primary-600 dark:text-primary-400">
+                              {teams.some(team => team.createdBy?.id === member.id) ? 'Team Owner' : 'You'}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>
+
+                    {member.id === currentUser?.id && (
+                      <Button onClick={() => setIsAddMemberModalOpen(true)} size="sm" className="mb-4">
+                        <UserPlus className="h-4 w-4 mr-2" />
+                        Invite Team Members
+                      </Button>
+                    )}
 
                     <div className="space-y-3">
                       <div className="flex items-center text-sm">
@@ -835,7 +843,7 @@ const Team: React.FC = () => {
           </div>
         )
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
           {teams.length === 0 ? (
             <Card className="col-span-full">
               <div className="p-12 text-center">
@@ -1391,6 +1399,11 @@ const Team: React.FC = () => {
                           <p className="text-sm text-gray-600 dark:text-gray-400">
                             @{member.username}
                           </p>
+                          {member.id === currentUser?.id && (
+                            <span className="text-xs font-medium text-primary-600 dark:text-primary-400">
+                              {teams.some(team => team.createdBy?.id === member.id) ? 'Team Owner' : 'You'}
+                            </span>
+                          )}
                         </div>
                       </div>
                       

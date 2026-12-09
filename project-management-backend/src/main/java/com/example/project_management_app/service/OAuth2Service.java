@@ -4,11 +4,13 @@ import com.example.project_management_app.dto.OAuth2UserInfo;
 import com.example.project_management_app.entity.User;
 import com.example.project_management_app.repository.UserRepository;
 import com.example.project_management_app.util.JwtUtil;
+
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -18,8 +20,15 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+/**
+ * Retrieves OAuth provider profiles, finds or creates local user accounts,
+ * and builds authentication responses and frontend redirect URLs.
+ */
 @Service
 public class OAuth2Service {
+
+    @Autowired
+    private UserService userService;
 
     @Autowired
     private UserRepository userRepository;
@@ -34,13 +43,10 @@ public class OAuth2Service {
         String provider = authentication.getAuthorizedClientRegistrationId();
         OAuth2UserInfo userInfo = extractUserInfo(authentication, provider);
 
-        // Find or create user
         User user = findOrCreateUser(userInfo);
 
-        // Generate JWT token
         String token = jwtUtil.generateToken(user.getUsername());
 
-        // Prepare response
         Map<String, String> response = new HashMap<>();
         response.put("token", token);
         response.put("username", user.getUsername());
@@ -72,7 +78,6 @@ public class OAuth2Service {
                 userInfo.setEmail((String) attributes.get("email"));
                 userInfo.setName((String) attributes.get("name"));
 
-                // GitHub doesn't provide firstName/lastName separately
                 String name = (String) attributes.get("name");
                 if (name != null && name.contains(" ")) {
                     String[] nameParts = name.split(" ", 2);
@@ -86,7 +91,6 @@ public class OAuth2Service {
                 userInfo.setProviderId(attributes.get("id").toString());
                 userInfo.setAvatarUrl((String) attributes.get("avatar_url"));
 
-                // If email is not public, get it from GitHub API
                 if (userInfo.getEmail() == null) {
                     userInfo.setEmail(fetchGitHubEmail(attributes.get("login").toString()));
                 }
@@ -127,29 +131,28 @@ public class OAuth2Service {
     }
 
     private User findOrCreateUser(OAuth2UserInfo userInfo) {
+        String avatarUrl = StringUtils.hasText(userInfo.getAvatarUrl()) ? userInfo.getAvatarUrl().trim() : null;
         Optional<User> existingUser = userRepository.findByEmail(userInfo.getEmail());
 
         if (existingUser.isPresent()) {
             User user = existingUser.get();
-            // Update user info if needed
-            user.setLastActivity(LocalDateTime.now());
-            if (userInfo.getAvatarUrl() != null) {
-                user.setProfilePictureUrl(userInfo.getAvatarUrl());
+            if (avatarUrl != null) {
+                userService.updateOAuthProfilePictureUrl(user.getId(), avatarUrl);
             }
-            return userRepository.save(user);
+            userService.updateLastActivity(user.getId(), LocalDateTime.now());
+            return userRepository.findById(user.getId()).orElseThrow(() -> new IllegalStateException("User not found"));
         }
 
-        // Create new user
         User newUser = new User();
         newUser.setUsername(generateUsername(userInfo.getEmail()));
         newUser.setEmail(userInfo.getEmail());
         newUser.setFirstName(userInfo.getFirstName() != null ? userInfo.getFirstName() : userInfo.getName());
         newUser.setLastName(userInfo.getLastName() != null ? userInfo.getLastName() : "");
-        newUser.setPassword(UUID.randomUUID().toString()); // Random password for OAuth users
+        newUser.setPassword(UUID.randomUUID().toString());
         newUser.setRole(User.Role.ROLE_USER);
         newUser.setProvider(userInfo.getProvider());
         newUser.setProviderId(userInfo.getProviderId());
-        newUser.setProfilePictureUrl(userInfo.getAvatarUrl());
+        newUser.setProfilePictureUrl(avatarUrl);
         newUser.setLastActivity(LocalDateTime.now());
 
         return userRepository.save(newUser);
@@ -169,7 +172,6 @@ public class OAuth2Service {
     }
 
     public String getAuthorizationUrl(String provider) {
-        // In a real app, you'd generate this dynamically
         return "http://localhost:8080/oauth2/authorization/" + provider;
     }
 

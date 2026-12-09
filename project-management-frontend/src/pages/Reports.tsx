@@ -1,3 +1,5 @@
+import { usePersistentState } from '../hooks/usePersistentState';
+import { oneOf } from '../utils/uiPreferences';
 import React, { useState } from 'react';
 import { 
   Download, PieChart, TrendingUp, 
@@ -11,7 +13,7 @@ import LoadingSpinner from '../components/common/LoadingSpinner';
 import { useToast } from '../hooks/useToast';
 
 const Reports: React.FC = () => {
-  const [dateRange, setDateRange] = useState<'week' | 'month' | 'quarter' | 'year'>('month');
+  const [dateRange, setDateRange] = usePersistentState<'week' | 'month' | 'quarter' | 'year'>('reports.dateRange', 'month', oneOf(['week', 'month', 'quarter', 'year']));
   const [isExporting, setIsExporting] = useState(false);
   const { projects, isLoading: projectsLoading } = useProjects();
   const { tasks, isLoading: tasksLoading } = useTasks();
@@ -300,7 +302,7 @@ const Reports: React.FC = () => {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <Card>
           <div className="p-6">
             <div className="flex items-center justify-between mb-4">
@@ -477,7 +479,7 @@ const Reports: React.FC = () => {
       <Card>
         <CardHeader title="Task Progress" />
         <CardContent>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             <div className="text-center">
               <div className="inline-flex items-center justify-center h-16 w-16 rounded-full bg-gray-100 dark:bg-gray-800 mb-2">
                 <span className="text-xl font-bold text-gray-900 dark:text-white">{todoTasks}</span>

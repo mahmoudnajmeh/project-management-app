@@ -9,7 +9,6 @@ public class LoginRequest {
     @NotBlank(message = "Password is required")
     private String password;
 
-    // Constructors, Getters, and Setters
     public LoginRequest() {}
 
     public LoginRequest(String username, String password) {

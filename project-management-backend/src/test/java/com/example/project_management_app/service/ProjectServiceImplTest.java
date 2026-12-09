@@ -387,10 +387,10 @@ class ProjectServiceImplTest {
         List<Project> teamProjects = Arrays.asList(project);
 
         when(accountService.getCurrentUser()).thenReturn(currentUser);
-        when(projectRepository.findByCreatedBy(currentUser)).thenReturn(createdProjects);
-        when(projectRepository.findByTasksAssignedUser(currentUser)).thenReturn(assignedProjects);
-        when(teamRepository.findByMemberId(currentUser.getId())).thenReturn(userTeams);
-        when(projectRepository.findByTeam(team)).thenReturn(teamProjects);
+        when(projectRepository.findByCreatedByAndCreatedByIsNotNull(currentUser)).thenReturn(createdProjects);
+        when(userService.findProjectsWithAssignedTasks(currentUser)).thenReturn(assignedProjects);
+        when(teamRepository.findByMembers_IdAndMembers_IdIsNotNull(currentUser.getId())).thenReturn(userTeams);
+        when(projectRepository.findByTeamAndTeamIsNotNull(team)).thenReturn(teamProjects);
 
         List<Project> result = projectService.getProjectsByUser();
 
@@ -399,10 +399,10 @@ class ProjectServiceImplTest {
         assertEquals(1L, result.get(0).getId());
 
         verify(accountService, times(1)).getCurrentUser();
-        verify(projectRepository, times(1)).findByCreatedBy(currentUser);
-        verify(projectRepository, times(1)).findByTasksAssignedUser(currentUser);
-        verify(teamRepository, times(1)).findByMemberId(currentUser.getId());
-        verify(projectRepository, times(1)).findByTeam(team);
+        verify(projectRepository, times(1)).findByCreatedByAndCreatedByIsNotNull(currentUser);
+        verify(userService, times(1)).findProjectsWithAssignedTasks(currentUser);
+        verify(teamRepository, times(1)).findByMembers_IdAndMembers_IdIsNotNull(currentUser.getId());
+        verify(projectRepository, times(1)).findByTeamAndTeamIsNotNull(team);
     }
 
     @Test
@@ -418,11 +418,11 @@ class ProjectServiceImplTest {
         List<Project> teamProjects2 = Arrays.asList();
 
         when(accountService.getCurrentUser()).thenReturn(currentUser);
-        when(projectRepository.findByCreatedBy(currentUser)).thenReturn(createdProjects);
-        when(projectRepository.findByTasksAssignedUser(currentUser)).thenReturn(assignedProjects);
-        when(teamRepository.findByMemberId(currentUser.getId())).thenReturn(userTeams);
-        when(projectRepository.findByTeam(team)).thenReturn(teamProjects1);
-        when(projectRepository.findByTeam(team2)).thenReturn(teamProjects2);
+        when(projectRepository.findByCreatedByAndCreatedByIsNotNull(currentUser)).thenReturn(createdProjects);
+        when(userService.findProjectsWithAssignedTasks(currentUser)).thenReturn(assignedProjects);
+        when(teamRepository.findByMembers_IdAndMembers_IdIsNotNull(currentUser.getId())).thenReturn(userTeams);
+        when(projectRepository.findByTeamAndTeamIsNotNull(team)).thenReturn(teamProjects1);
+        when(projectRepository.findByTeamAndTeamIsNotNull(team2)).thenReturn(teamProjects2);
 
         List<Project> result = projectService.getProjectsByUser();
 
@@ -430,9 +430,9 @@ class ProjectServiceImplTest {
         assertEquals(1, result.size());
 
         verify(accountService, times(1)).getCurrentUser();
-        verify(teamRepository, times(1)).findByMemberId(currentUser.getId());
-        verify(projectRepository, times(1)).findByTeam(team);
-        verify(projectRepository, times(1)).findByTeam(team2);
+        verify(teamRepository, times(1)).findByMembers_IdAndMembers_IdIsNotNull(currentUser.getId());
+        verify(projectRepository, times(1)).findByTeamAndTeamIsNotNull(team);
+        verify(projectRepository, times(1)).findByTeamAndTeamIsNotNull(team2);
     }
 
     @Test
@@ -441,9 +441,9 @@ class ProjectServiceImplTest {
         List<Project> assignedProjects = Arrays.asList();
 
         when(accountService.getCurrentUser()).thenReturn(currentUser);
-        when(projectRepository.findByCreatedBy(currentUser)).thenReturn(createdProjects);
-        when(projectRepository.findByTasksAssignedUser(currentUser)).thenReturn(assignedProjects);
-        when(teamRepository.findByMemberId(currentUser.getId())).thenReturn(Collections.emptyList());
+        when(projectRepository.findByCreatedByAndCreatedByIsNotNull(currentUser)).thenReturn(createdProjects);
+        when(userService.findProjectsWithAssignedTasks(currentUser)).thenReturn(assignedProjects);
+        when(teamRepository.findByMembers_IdAndMembers_IdIsNotNull(currentUser.getId())).thenReturn(Collections.emptyList());
 
         List<Project> result = projectService.getProjectsByUser();
 
@@ -451,8 +451,8 @@ class ProjectServiceImplTest {
         assertEquals(1, result.size());
 
         verify(accountService, times(1)).getCurrentUser();
-        verify(teamRepository, times(1)).findByMemberId(currentUser.getId());
-        verify(projectRepository, never()).findByTeam(any());
+        verify(teamRepository, times(1)).findByMembers_IdAndMembers_IdIsNotNull(currentUser.getId());
+        verify(projectRepository, never()).findByTeamAndTeamIsNotNull(any());
     }
 
     @Test
@@ -473,8 +473,8 @@ class ProjectServiceImplTest {
         List<Project> assignedProjects = Arrays.asList();
 
         when(accountService.getCurrentUser()).thenReturn(currentUser);
-        when(projectRepository.findByCreatedBy(currentUser)).thenReturn(createdProjects);
-        when(projectRepository.findByTasksAssignedUser(currentUser)).thenReturn(assignedProjects);
+        when(projectRepository.findByCreatedByAndCreatedByIsNotNull(currentUser)).thenReturn(createdProjects);
+        when(userService.findProjectsWithAssignedTasks(currentUser)).thenReturn(assignedProjects);
 
         List<Project> result = projectService.searchProjects("ChatBot");
 
@@ -483,8 +483,8 @@ class ProjectServiceImplTest {
         assertEquals("MN ChatBot", result.get(0).getName());
 
         verify(accountService, times(1)).getCurrentUser();
-        verify(projectRepository, times(1)).findByCreatedBy(currentUser);
-        verify(projectRepository, times(1)).findByTasksAssignedUser(currentUser);
+        verify(projectRepository, times(1)).findByCreatedByAndCreatedByIsNotNull(currentUser);
+        verify(userService, times(1)).findProjectsWithAssignedTasks(currentUser);
     }
 
     @Test
@@ -493,8 +493,8 @@ class ProjectServiceImplTest {
         List<Project> assignedProjects = Arrays.asList();
 
         when(accountService.getCurrentUser()).thenReturn(currentUser);
-        when(projectRepository.findByCreatedBy(currentUser)).thenReturn(createdProjects);
-        when(projectRepository.findByTasksAssignedUser(currentUser)).thenReturn(assignedProjects);
+        when(projectRepository.findByCreatedByAndCreatedByIsNotNull(currentUser)).thenReturn(createdProjects);
+        when(userService.findProjectsWithAssignedTasks(currentUser)).thenReturn(assignedProjects);
 
         List<Project> result = projectService.searchProjects("Nonexistent");
 
@@ -502,8 +502,8 @@ class ProjectServiceImplTest {
         assertTrue(result.isEmpty());
 
         verify(accountService, times(1)).getCurrentUser();
-        verify(projectRepository, times(1)).findByCreatedBy(currentUser);
-        verify(projectRepository, times(1)).findByTasksAssignedUser(currentUser);
+        verify(projectRepository, times(1)).findByCreatedByAndCreatedByIsNotNull(currentUser);
+        verify(userService, times(1)).findProjectsWithAssignedTasks(currentUser);
     }
 
     @Test
@@ -517,8 +517,8 @@ class ProjectServiceImplTest {
         List<Project> assignedProjects = Arrays.asList(assignedProject);
 
         when(accountService.getCurrentUser()).thenReturn(currentUser);
-        when(projectRepository.findByCreatedBy(currentUser)).thenReturn(createdProjects);
-        when(projectRepository.findByTasksAssignedUser(currentUser)).thenReturn(assignedProjects);
+        when(projectRepository.findByCreatedByAndCreatedByIsNotNull(currentUser)).thenReturn(createdProjects);
+        when(userService.findProjectsWithAssignedTasks(currentUser)).thenReturn(assignedProjects);
 
         List<Project> result = projectService.searchProjects("Test");
 
@@ -528,8 +528,8 @@ class ProjectServiceImplTest {
         assertEquals("Test Project", result.get(0).getName());
 
         verify(accountService, times(1)).getCurrentUser();
-        verify(projectRepository, times(1)).findByCreatedBy(currentUser);
-        verify(projectRepository, times(1)).findByTasksAssignedUser(currentUser);
+        verify(projectRepository, times(1)).findByCreatedByAndCreatedByIsNotNull(currentUser);
+        verify(userService, times(1)).findProjectsWithAssignedTasks(currentUser);
     }
 
     @Test

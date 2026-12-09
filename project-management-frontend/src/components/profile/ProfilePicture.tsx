@@ -1,3 +1,4 @@
+import { getProfilePictureUrl } from '../../utils/profilePicture';
 import React, { useState, useRef, useEffect } from 'react';
 import { Upload, Camera, Trash2 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
@@ -15,14 +16,12 @@ const ProfilePicture: React.FC = () => {
   const [isConfirmDeleteModalOpen, setIsConfirmDeleteModalOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const profilePictureFileName = user?.profilePictureFileName;
+  const profilePictureUrl = user?.profilePictureUrl;
+
   useEffect(() => {
-    if (user?.profilePictureFileName) {
-      const src = `http://localhost:8080/api/users/profile-picture/${user.profilePictureFileName}?t=${Date.now()}`;
-      setProfilePictureSrc(src);
-    } else {
-      setProfilePictureSrc(null);
-    }
-  }, [user?.profilePictureFileName]);
+    setProfilePictureSrc(getProfilePictureUrl({ profilePictureFileName, profilePictureUrl }));
+  }, [profilePictureFileName, profilePictureUrl]);
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -85,6 +84,7 @@ const ProfilePicture: React.FC = () => {
           {profilePictureSrc ? (
             <img
               src={profilePictureSrc}
+              onError={() => setProfilePictureSrc(null)}
               alt={user?.username || 'User'}
               className="h-32 w-32 rounded-full object-cover border-4 border-white dark:border-gray-800 shadow-lg"
             />
@@ -123,7 +123,7 @@ const ProfilePicture: React.FC = () => {
             <Upload className="h-4 w-4 mr-2" />
             {profilePictureSrc ? 'Change Photo' : 'Upload Photo'}
           </Button>
-          {profilePictureSrc && (
+          {user?.profilePictureFileName && (
             <Button
               onClick={handleDeleteConfirm}
               variant="danger"

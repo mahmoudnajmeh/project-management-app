@@ -34,7 +34,6 @@ public class Team {
 
     private LocalDateTime createdAt;
 
-    // Team photo fields
     private String teamPhotoFileName;
     private String teamPhotoContentType;
     private Long teamPhotoSize;

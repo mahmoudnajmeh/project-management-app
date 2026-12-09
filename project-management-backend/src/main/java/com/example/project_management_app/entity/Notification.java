@@ -39,6 +39,10 @@ public class Notification {
     @Column(name = "sender_name")
     private String senderName;
 
+    private String calendarEventType;
+
+    private String calendarEventTitle;
+
     @PrePersist
     protected void onCreate() {
         createdAt = LocalDateTime.now();
@@ -76,4 +80,8 @@ public class Notification {
     public void setSenderId(Long senderId) { this.senderId = senderId; }
     public String getSenderName() { return senderName; }
     public void setSenderName(String senderName) { this.senderName = senderName; }
+    public String getCalendarEventType() { return calendarEventType; }
+    public void setCalendarEventType(String calendarEventType) { this.calendarEventType = calendarEventType; }
+    public String getCalendarEventTitle() { return calendarEventTitle; }
+    public void setCalendarEventTitle(String calendarEventTitle) { this.calendarEventTitle = calendarEventTitle; }
 }

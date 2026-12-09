@@ -5,6 +5,12 @@ import com.example.project_management_app.entity.Message;
 import com.example.project_management_app.entity.User;
 import com.example.project_management_app.repository.MessageRepository;
 import com.example.project_management_app.repository.UserRepository;
+
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaUpdate;
+import jakarta.persistence.criteria.Root;
+
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
@@ -17,6 +23,9 @@ import java.util.stream.Collectors;
 @Service
 @Transactional
 public class ChatService {
+
+    @Autowired
+    private EntityManager entityManager;
 
     @Autowired
     private MessageRepository messageRepository;
@@ -54,22 +63,33 @@ public class ChatService {
     }
 
     public List<ChatMessage> getConversation(Long user1Id, Long user2Id) {
-        List<Message> messages = messageRepository.findConversation(user1Id, user2Id);
+        List<Message> messages = messageRepository.findBySender_IdAndReceiver_IdOrSender_IdAndReceiver_IdOrderByTimestampAsc(
+                user1Id, user2Id, user2Id, user1Id);
         return messages.stream()
                 .map(this::convertToDto)
                 .collect(Collectors.toList());
     }
 
     public void markMessagesAsRead(Long receiverId, Long senderId) {
-        messageRepository.markMessagesAsRead(receiverId, senderId);
+        CriteriaBuilder builder = entityManager.getCriteriaBuilder();
+        CriteriaUpdate<Message> update = builder.createCriteriaUpdate(Message.class);
+        Root<Message> message = update.from(Message.class);
+        update.set(message.get("read"), true).where(
+                builder.equal(message.get("receiver").get("id"), builder.parameter(Long.class, "receiverId")),
+                builder.equal(message.get("sender").get("id"), builder.parameter(Long.class, "senderId")),
+                builder.isFalse(message.get("read")));
+        entityManager.createQuery(update)
+                .setParameter("receiverId", receiverId)
+                .setParameter("senderId", senderId)
+                .executeUpdate();
     }
 
     public Long getUnreadCount(Long userId) {
-        return messageRepository.countUnreadMessages(userId);
+        return messageRepository.countByReceiver_IdAndReadFalse(userId);
     }
 
     public Long getUnreadCountFromUser(Long receiverId, Long senderId) {
-        return messageRepository.countUnreadMessagesFromUser(receiverId, senderId);
+        return messageRepository.countByReceiver_IdAndSender_IdAndReadFalse(receiverId, senderId);
     }
 
     public List<ChatMessage> getUnreadMessages(Long userId) {

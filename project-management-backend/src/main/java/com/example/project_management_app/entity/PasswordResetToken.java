@@ -46,7 +46,6 @@ public class PasswordResetToken {
         return !isExpired() && !used;
     }
 
-    // Getters and Setters
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     public String getToken() { return token; }

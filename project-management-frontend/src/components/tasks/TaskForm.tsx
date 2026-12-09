@@ -1,5 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import { useForm } from 'react-hook-form';
+import React, { useEffect, useMemo, useId } from 'react';
+import { useForm, useWatch } from 'react-hook-form';
+import { useQuery } from '@tanstack/react-query';
+import { useProjects } from '../../hooks/useProjects';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Calendar, User } from 'lucide-react';
@@ -7,14 +9,14 @@ import { useTasks } from '../../hooks/useTasks';
 import { useAuth } from '../../hooks/useAuth';
 import Input from '../common/Input';
 import Button from '../common/Button';
-import type { Priority, TaskCreateRequest, TaskUpdateRequest } from '../../types/task';
+import type { Priority, Task, TaskCreateRequest, TaskUpdateRequest } from '../../types/task';
 import api from '../../api';
 
 const taskSchema = z.object({
   title: z.string().min(1, 'Title is required'),
   description: z.string().min(1, 'Description is required'),
-  projectId: z.string().min(1, 'Project is required'),
-  assignedUserId: z.string().min(1, 'Assignee is required'),
+  projectId: z.string().regex(/^[1-9]\d*$/, 'Select a project'),
+  assignedUserId: z.string().regex(/^[1-9]\d*$/, 'Select an assignee'),
   priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']),
   dueDate: z.string().optional(),
 });
@@ -22,65 +24,91 @@ const taskSchema = z.object({
 type TaskFormData = z.infer<typeof taskSchema>;
 
 interface TaskFormProps {
-  task?: any;
+  task?: Task;
   onSuccess?: () => void;
 }
 
 interface User {
   id: number;
   username: string;
-  email: string;
+  email?: string;
   firstName: string;
   lastName: string;
 }
 
+const EMPTY_USERS: User[] = [];
+
 const TaskForm: React.FC<TaskFormProps> = ({ task, onSuccess }) => {
-  const { createTask, updateTask, isCreating, isUpdating } = useTasks();
+  const { createTaskAsync, updateTaskAsync, isCreating, isUpdating } = useTasks();
+  const { myProjects, isLoading: isLoadingProjects } = useProjects();
   const { user: currentUser } = useAuth();
-  const [users, setUsers] = useState<User[]>([]);
-  const [isLoadingUsers, setIsLoadingUsers] = useState(false);
+  const projectInputId = useId();
+  const assigneeInputId = useId();
+  const taskProject = task?.project;
+  const projects = useMemo(() => {
+    const available = Array.isArray(myProjects) ? myProjects : [];
+    return taskProject && !available.some(project => project.id === taskProject.id)
+      ? [...available, taskProject] : available;
+  }, [myProjects, taskProject]);
   
   const {
     register,
     handleSubmit,
     formState: { errors },
     setValue,
+    getValues,
+    control,
   } = useForm<TaskFormData>({
     resolver: zodResolver(taskSchema),
     defaultValues: task ? {
       title: task.title,
       description: task.description,
-      projectId: task.project?.id?.toString() || '1',
+      projectId: task.project?.id?.toString() || '',
       assignedUserId: task.assignedUser?.id?.toString() || currentUser?.id?.toString() || '',
       priority: task.priority || 'MEDIUM',
       dueDate: task.dueDate ? new Date(task.dueDate).toISOString().split('T')[0] : '',
     } : {
       title: '',
       description: '',
-      projectId: '1',
+      projectId: '',
       assignedUserId: currentUser?.id?.toString() || '',
       priority: 'MEDIUM',
       dueDate: '',
     },
   });
 
-  useEffect(() => {
-    loadUsers();
-  }, []);
+  const selectedProjectId = useWatch({ control, name: 'projectId' });
+  const selectedAssigneeId = useWatch({ control, name: 'assignedUserId' });
+  const validProject = Number.isSafeInteger(Number(selectedProjectId)) && Number(selectedProjectId) > 0
+    && projects.some(project => project.id.toString() === selectedProjectId);
+  const assignees = useQuery({
+    queryKey: ['project-assignees', selectedProjectId],
+    enabled: validProject,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const response = await api.get<User[]>(`/users/project/${selectedProjectId}/assignees`, { signal });
+      return response.data;
+    },
+  });
+  const users = assignees.data ?? EMPTY_USERS;
+  const isLoadingUsers = assignees.isFetching;
+  const taskAssigneeId = task?.assignedUser?.id?.toString();
+  const currentUserId = currentUser?.id?.toString();
 
-  const loadUsers = async () => {
-    try {
-      setIsLoadingUsers(true);
-      const response = await api.get('/users');
-      setUsers(response.data || []);
-    } catch (error) {
-      console.error('Failed to load users:', error);
-    } finally {
-      setIsLoadingUsers(false);
+  useEffect(() => {
+    const selected = getValues('assignedUserId');
+    if (!validProject) {
+      if (selected) setValue('assignedUserId', '');
+      return;
     }
-  };
+    if (!assignees.isSuccess || isLoadingUsers) return;
+    const preferred = [selected, taskAssigneeId, currentUserId]
+      .find(id => id && users.some(user => user.id.toString() === id)) ?? '';
+    if (preferred !== selected) setValue('assignedUserId', preferred);
+  }, [validProject, selectedProjectId, assignees.isSuccess, isLoadingUsers, users, taskAssigneeId, currentUserId, getValues, setValue]);
 
   const onSubmit = async (data: TaskFormData) => {
+    if (!validProject || isLoadingUsers || assignees.isError || !users.some(user => user.id.toString() === data.assignedUserId)) return;
     try {
       const taskData: TaskCreateRequest | TaskUpdateRequest = {
         title: data.title,
@@ -95,12 +123,12 @@ const TaskForm: React.FC<TaskFormProps> = ({ task, onSuccess }) => {
       }
       
       if (task) {
-        await updateTask({ id: task.id, data: taskData as TaskUpdateRequest });
+        await updateTaskAsync({ id: task.id, data: taskData as TaskUpdateRequest });
       } else {
-        await createTask(taskData as TaskCreateRequest);
+        await createTaskAsync(taskData as TaskCreateRequest);
       }
       onSuccess?.();
-    } catch (error: any) {
+    } catch (error) {
       console.error('Failed to save task:', error);
     }
   };
@@ -131,14 +159,25 @@ const TaskForm: React.FC<TaskFormProps> = ({ task, onSuccess }) => {
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
-        <Input
-          {...register('projectId')}
-          label="Project ID"
-          placeholder="Enter project ID"
-          defaultValue="1"
-          error={errors.projectId?.message}
-        />
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label htmlFor={projectInputId} className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            Project
+          </label>
+          <select
+            id={projectInputId}
+            {...register('projectId')}
+            disabled={isLoadingProjects}
+            className="w-full px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 dark:bg-gray-800 dark:text-white"
+          >
+            <option value="">{isLoadingProjects ? 'Loading projects...' : 'Select a project...'}</option>
+            {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
+          </select>
+          {errors.projectId && <p className="mt-1 text-sm text-red-600 dark:text-red-400">{errors.projectId.message}</p>}
+          {!isLoadingProjects && projects.length === 0 && (
+            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Create or join a project before adding a task.</p>
+          )}
+        </div>
         <div>
           <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
             Priority
@@ -160,9 +199,9 @@ const TaskForm: React.FC<TaskFormProps> = ({ task, onSuccess }) => {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+          <label htmlFor={assigneeInputId} className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
             Assign To
           </label>
           <div className="relative">
@@ -170,9 +209,10 @@ const TaskForm: React.FC<TaskFormProps> = ({ task, onSuccess }) => {
               <User className="h-4 w-4 text-gray-400" />
             </div>
             <select
+              id={assigneeInputId}
               {...register('assignedUserId')}
               className="w-full pl-10 pr-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent dark:bg-gray-800 dark:text-white"
-              disabled={isLoadingUsers}
+              disabled={!validProject || isLoadingUsers || assignees.isError}
             >
               <option value="">Select user...</option>
               {users.map((user) => (
@@ -182,6 +222,15 @@ const TaskForm: React.FC<TaskFormProps> = ({ task, onSuccess }) => {
               ))}
             </select>
           </div>
+          {assignees.isError && (
+            <div role="alert" className="mt-1 text-sm text-red-600 dark:text-red-400">
+              <p>Unable to load assignees for this project.</p>
+              <Button type="button" variant="ghost" size="sm" onClick={() => void assignees.refetch()}>Retry</Button>
+            </div>
+          )}
+          {validProject && assignees.isSuccess && users.length === 0 && (
+            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">No eligible assignees for this project.</p>
+          )}
           {errors.assignedUserId && (
             <p className="mt-1 text-sm text-red-600 dark:text-red-400">
               {errors.assignedUserId.message}
@@ -209,6 +258,7 @@ const TaskForm: React.FC<TaskFormProps> = ({ task, onSuccess }) => {
         <Button
           type="submit"
           isLoading={isCreating || isUpdating}
+          disabled={!validProject || isLoadingUsers || assignees.isError || !users.some(user => user.id.toString() === selectedAssigneeId)}
         >
           {task ? 'Update Task' : 'Create Task'}
         </Button>

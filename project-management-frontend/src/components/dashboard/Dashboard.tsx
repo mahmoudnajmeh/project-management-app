@@ -1,4 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import { usePersistentState } from '../../hooks/usePersistentState';
+import { oneOf } from '../../utils/uiPreferences';
+import React, { useState, useEffect, useMemo } from 'react';
 import { TrendingUp, Users, CheckCircle, Clock, Calendar, MoreVertical, Plus, FolderKanban } from 'lucide-react';
 import { useProjects } from '../../hooks/useProjects';
 import { useTasks } from '../../hooks/useTasks';
@@ -11,7 +13,7 @@ import Modal from '../common/Modal';
 import { useNavigate } from 'react-router-dom';
 import LoadingSpinner from '../common/LoadingSpinner';
 import api from '../../api';
-import type { Project, Task } from '../../types';
+import type { Task } from '../../types';
 
 interface TeamStats {
   totalMembers: number;
@@ -24,13 +26,22 @@ const Dashboard: React.FC = () => {
   const { myTasks, isLoading: tasksLoading } = useTasks();
   const navigate = useNavigate();
   
-  const [timeRange, setTimeRange] = useState('week');
+  const [timeRange, setTimeRange] = usePersistentState<string>('dashboard.timeRange', 'week', oneOf(['week', 'month', 'quarter', 'year']));
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [teamStats, setTeamStats] = useState<TeamStats>({ totalMembers: 0, newMembers: 0, percentageChange: 0 });
   const [isLoadingTeamStats, setIsLoadingTeamStats] = useState(true);
   
-  const [recentProjects, setRecentProjects] = useState<Project[]>([]);
-  const [upcomingTasks, setUpcomingTasks] = useState<Task[]>([]);
+  const recentProjects = useMemo(() => Array.isArray(myProjects)
+    ? [...myProjects]
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+        .slice(0, 4)
+    : [], [myProjects]);
+  const upcomingTasks = useMemo(() => Array.isArray(myTasks)
+    ? myTasks
+        .filter((task: Task) => task.status !== 'DONE')
+        .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime())
+        .slice(0, 5)
+    : [], [myTasks]);
 
   const fetchTeamStats = async () => {
     try {
@@ -71,25 +82,6 @@ const Dashboard: React.FC = () => {
   useEffect(() => {
     fetchTeamStats();
   }, []);
-
-  useEffect(() => {
-    if (myProjects && Array.isArray(myProjects)) {
-      const sortedProjects = [...myProjects]
-        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-        .slice(0, 4);
-      setRecentProjects(sortedProjects);
-    }
-  }, [myProjects]);
-
-  useEffect(() => {
-    if (myTasks && Array.isArray(myTasks)) {
-      const sortedTasks = myTasks
-        .filter((task: Task) => task.status !== 'DONE')
-        .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime())
-        .slice(0, 5);
-      setUpcomingTasks(sortedTasks);
-    }
-  }, [myTasks]);
 
   const totalProjects = myProjects?.length || 0;
   const previousPeriodProjects = Math.max(0, totalProjects - 2);
@@ -177,7 +169,7 @@ const Dashboard: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
             Welcome back!
@@ -204,7 +196,7 @@ const Dashboard: React.FC = () => {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {stats.map((stat) => (
           <StatsCard key={stat.title} {...stat} />
         ))}
@@ -242,9 +234,9 @@ const Dashboard: React.FC = () => {
                   {recentProjects.map((project) => (
                     <div
                       key={project.id}
-                      className="flex items-center justify-between p-4 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+                      className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
                     >
-                      <div className="flex items-center space-x-4">
+                      <div className="flex min-w-0 items-center space-x-4">
                         <div className="h-10 w-10 rounded-lg bg-primary-100 dark:bg-primary-900 flex items-center justify-center">
                           <Calendar className="h-5 w-5 text-primary-600 dark:text-primary-400" />
                         </div>
@@ -257,7 +249,7 @@ const Dashboard: React.FC = () => {
                           </p>
                         </div>
                       </div>
-                      <div className="flex items-center space-x-4">
+                      <div className={`flex min-w-0 items-center space-x-4${project.status === 'IN_PROGRESS' ? ' lg:shrink-0' : ''}`}>
                         <span className={`px-3 py-1 rounded-full text-xs font-medium ${getStatusColor(project.status)}`}>
                           {formatStatus(project.status)}
                         </span>

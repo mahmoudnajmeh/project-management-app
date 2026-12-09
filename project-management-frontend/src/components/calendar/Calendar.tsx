@@ -1,4 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import { usePersistentState, usePersistentDate } from '../../hooks/usePersistentState';
+import { oneOf } from '../../utils/uiPreferences';
+import { getProfilePictureUrl } from '../../utils/profilePicture';
+import React, { useState, useEffect, useId, useCallback } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useProjects } from '../../hooks/useProjects';
+import type { User } from '../../types/user';
+import projectApi from '../../api';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Plus, CheckCircle, Users, Clock, FolderKanban, Save, Edit, Trash2 } from 'lucide-react';
 import Card from '../common/Card';
 import Button from '../common/Button';
@@ -54,10 +61,10 @@ interface NewEventForm {
 }
 
 const Calendar: React.FC = () => {
-  const [currentDate, setCurrentDate] = useState(new Date());
-  const [selectedDate, setSelectedDate] = useState(new Date());
-  const [viewMode, setViewMode] = useState<'month' | 'week' | 'day'>('month');
-  const [filterType, setFilterType] = useState<string>('all');
+  const [currentDate, setCurrentDate] = usePersistentDate('calendar.currentDate');
+  const [selectedDate, setSelectedDate] = usePersistentDate('calendar.selectedDate');
+  const [viewMode, setViewMode] = usePersistentState<'month' | 'week' | 'day'>('calendar.view', 'month', oneOf(['month', 'week', 'day']));
+  const [filterType, setFilterType] = usePersistentState<string>('calendar.filter', 'all', oneOf(['all', 'task', 'project', 'meeting', 'custom']));
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isEventModalOpen, setIsEventModalOpen] = useState(false);
@@ -65,9 +72,13 @@ const Calendar: React.FC = () => {
   const [isConfirmDeleteModalOpen, setIsConfirmDeleteModalOpen] = useState(false);
   const [isEditMode, setIsEditMode] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
+  const creatorPictureUrl = getProfilePictureUrl(selectedEvent?.creator);
   const [searchParams] = useSearchParams();
   const eventIdParam = searchParams.get('eventId');
   const { user } = useAuth();
+  const { myProjects, isLoading: isLoadingProjects } = useProjects();
+  const projectInputId = useId();
+  const assigneeInputId = useId();
   
   const { success, error } = useToast();
 
@@ -79,6 +90,23 @@ const Calendar: React.FC = () => {
     type: 'custom',
     priority: 'MEDIUM',
     allDay: false,
+  });
+
+  const selectDate = useCallback((date: Date) => {
+    setSelectedDate(date);
+    setCurrentDate(date);
+  }, [setSelectedDate, setCurrentDate]);
+
+  const selectedProjectId = newEventForm.projectId || '';
+  const validProject = myProjects.some(project => project.id.toString() === selectedProjectId);
+  const assignees = useQuery({
+    queryKey: ['project-assignees', selectedProjectId],
+    enabled: isNewEventModalOpen && validProject,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const response = await projectApi.get<User[]>(`/users/project/${selectedProjectId}/assignees`, { signal });
+      return response.data;
+    },
   });
 
   const loadCalendarEvents = async () => {
@@ -128,11 +156,12 @@ const Calendar: React.FC = () => {
     if (eventIdParam) {
       const eventToOpen = events.find(e => e.id === parseInt(eventIdParam));
       if (eventToOpen) {
+        selectDate(eventToOpen.date);
         setSelectedEvent(eventToOpen);
         setIsEventModalOpen(true);
       }
     }
-  }, [eventIdParam, events]);
+  }, [eventIdParam, events, selectDate]);
 
   const getEventColor = (type: string, priority?: string) => {
     switch (type) {
@@ -206,6 +235,14 @@ const Calendar: React.FC = () => {
         return;
       }
 
+      if (newEventForm.assignedUserId && (
+        !validProject || assignees.isFetching || assignees.isError ||
+        !assignees.data?.some(member => member.id.toString() === newEventForm.assignedUserId)
+      )) {
+        error('Please select an eligible assigned user for this project');
+        return;
+      }
+
       const eventDateTime = `${newEventForm.date}T${newEventForm.time}:00`;
       const endDateTime = newEventForm.endDate && newEventForm.endTime 
         ? `${newEventForm.endDate}T${newEventForm.endTime}:00`
@@ -234,6 +271,10 @@ const Calendar: React.FC = () => {
           type: response.data.type,
           priority: response.data.priority,
           color: response.data.color || getEventColor(response.data.type, response.data.priority),
+          projectId: response.data.projectId,
+          assignedUserId: response.data.assignedUserId,
+          createdBy: response.data.createdBy,
+          creator: response.data.creator || selectedEvent.creator,
           allDay: response.data.allDay || false,
           ...(response.data.endDate && { endDate: new Date(response.data.endDate) }),
         };
@@ -253,6 +294,10 @@ const Calendar: React.FC = () => {
           type: response.data.type,
           priority: response.data.priority,
           color: response.data.color || getEventColor(response.data.type, response.data.priority),
+          projectId: response.data.projectId,
+          assignedUserId: response.data.assignedUserId,
+          createdBy: response.data.createdBy,
+          creator: response.data.creator,
           allDay: response.data.allDay || false,
           ...(response.data.endDate && { endDate: new Date(response.data.endDate) }),
         };
@@ -261,6 +306,7 @@ const Calendar: React.FC = () => {
         success('Event created successfully!');
       }
 
+      selectDate(new Date(eventDateTime));
       setIsNewEventModalOpen(false);
       resetNewEventForm();
       setSelectedEvent(null);
@@ -282,6 +328,7 @@ const Calendar: React.FC = () => {
   };
 
   const handleEventClick = (event: CalendarEvent) => {
+    selectDate(event.date);
     setSelectedEvent(event);
     setIsEventModalOpen(true);
   };
@@ -316,17 +363,16 @@ const Calendar: React.FC = () => {
   };
 
   const goToPreviousMonth = () => {
-    setCurrentDate(subMonths(currentDate, 1));
+    selectDate(subMonths(currentDate, 1));
   };
 
   const goToNextMonth = () => {
-    setCurrentDate(addMonths(currentDate, 1));
+    selectDate(addMonths(currentDate, 1));
   };
 
   const goToToday = () => {
     const today = new Date();
-    setCurrentDate(today);
-    setSelectedDate(today);
+    selectDate(today);
   };
 
   const getDaysInMonth = () => {
@@ -347,16 +393,8 @@ const Calendar: React.FC = () => {
   };
 
   const getEventsForDate = (date: Date) => {
-    const dateStr = format(date, 'yyyy-MM-dd');
-    
-    const foundEvents = events.filter(event => {
-      const eventDateStr = format(event.date, 'yyyy-MM-dd');
-      const sameDate = eventDateStr === dateStr;
-      const matchesFilter = filterType === 'all' || event.type === filterType;
-      return sameDate && matchesFilter;
-    });
-    
-    return foundEvents;
+    return events.filter(event => isSameDay(event.date, date)
+      && (filterType === 'all' || event.type === filterType));
   };
 
   const getWeekEvents = () => {
@@ -389,7 +427,7 @@ const Calendar: React.FC = () => {
     return (
       <div className="grid grid-cols-7 gap-1">
         {weekDays.map((day) => (
-          <div key={day} className="text-center font-semibold text-gray-700 dark:text-gray-300 py-2">
+          <div key={day} className="py-2 text-center text-xs font-semibold text-gray-700 dark:text-gray-300 sm:text-base">
             {day}
           </div>
         ))}
@@ -402,17 +440,17 @@ const Calendar: React.FC = () => {
           return (
             <div
               key={index}
-              className={`min-h-24 p-1 border border-gray-200 dark:border-gray-700 ${
+              className={`min-w-0 min-h-[3rem] p-1 border border-gray-200 dark:border-gray-700 sm:min-h-[6rem] ${
                 !isCurrentMonth ? 'bg-gray-50 dark:bg-gray-900' : ''
               } ${today ? 'bg-blue-50 dark:bg-blue-900/20' : ''} ${
                 isSelected ? 'ring-2 ring-primary-500' : ''
               }`}
               onClick={() => {
-                setSelectedDate(day);
+                selectDate(day);
                 if (viewMode !== 'day') setViewMode('day');
               }}
             >
-              <div className="flex justify-between items-center mb-1">
+              <div className="mb-1 flex flex-wrap items-center justify-between">
                 <span className={`text-sm font-medium ${
                   today 
                     ? 'bg-primary-600 text-white rounded-full h-6 w-6 flex items-center justify-center' 
@@ -469,13 +507,14 @@ const Calendar: React.FC = () => {
     };
 
     return (
-      <div className="grid grid-cols-7 gap-4">
+      <div className="overflow-x-auto overscroll-contain" role="region" aria-label="Week calendar" tabIndex={0}>
+        <div className="grid min-w-[42rem] grid-cols-7 gap-4">
         {weekDays.map((day, index) => {
           const today = isToday(day.date);
           const isSelected = isSameDay(day.date, selectedDate);
 
           return (
-            <div key={index} className={`${isSelected ? 'bg-blue-50 dark:bg-blue-900/20' : ''}`}>
+            <div key={index} className={`${isSelected ? 'bg-blue-50 dark:bg-blue-900/20' : ''}`} onClick={() => selectDate(day.date)}>
               <div className={`text-center font-semibold p-2 ${today ? 'text-primary-600 dark:text-primary-400' : 'text-gray-700 dark:text-gray-300'}`}>
                 <div className="text-sm">{dayNames[index].substring(0, 3)}</div>
                 <div className="text-lg">{format(day.date, 'd')}</div>
@@ -497,6 +536,7 @@ const Calendar: React.FC = () => {
             </div>
           );
         })}
+      </div>
       </div>
     );
   };
@@ -550,7 +590,7 @@ const Calendar: React.FC = () => {
           >
             <div className="flex items-start justify-between">
               <div className="flex items-start space-x-3">
-                <div className={`${event.color} h-10 w-10 rounded-lg flex items-center justify-center`}>
+                <div className={`${getEventColor(event.type)} h-10 w-10 rounded-lg flex items-center justify-center`}>
                   {getEventIcon(event.type)}
                 </div>
                 <div>
@@ -710,17 +750,17 @@ const Calendar: React.FC = () => {
       </div>
 
       <Card>
-        <div className="p-6">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between mb-6">
-            <div className="flex items-center space-x-4 mb-4 lg:mb-0">
-              <div className="flex items-center space-x-2">
+        <div className="p-3 sm:p-6">
+          <div className="flex flex-col gap-4 2xl:flex-row 2xl:items-center 2xl:justify-between mb-6">
+            <div className="flex min-w-0 flex-col items-start gap-3 xl:flex-row xl:items-center">
+              <div className="flex w-full items-center gap-2 sm:w-auto">
                 <button
                   onClick={goToPreviousMonth}
                   className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800"
                 >
                   <ChevronLeft className="h-5 w-5" />
                 </button>
-                <h2 className="text-xl font-bold text-gray-900 dark:text-white min-w-48 text-center">
+                <h2 className="min-w-0 flex-1 text-center text-lg font-bold text-gray-900 dark:text-white sm:min-w-[12rem] sm:text-xl">
                   {format(currentDate, 'MMMM yyyy')}
                 </h2>
                 <button
@@ -734,7 +774,7 @@ const Calendar: React.FC = () => {
                 {selectedDate && format(selectedDate, 'EEEE, MMMM d, yyyy')}
               </div>
             </div>
-            <div className="flex items-center space-x-4">
+            <div className="flex flex-wrap items-center gap-3">
               <div className="flex border border-gray-300 dark:border-gray-700 rounded-lg overflow-hidden">
                 <button
                   onClick={() => setViewMode('month')}
@@ -776,12 +816,12 @@ const Calendar: React.FC = () => {
           </div>
 
           <div className="border-t border-gray-200 dark:border-gray-700 pt-6">
-            <div className="flex items-center justify-between mb-4">
+            <div className="mb-4 flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
               <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
                 Events for {format(selectedDate, 'MMMM d, yyyy')}
               </h3>
-              <div className="flex items-center space-x-4">
-                <div className="flex items-center space-x-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
                   <div className="flex items-center">
                     <div className="h-3 w-3 rounded-full bg-blue-500 mr-1"></div>
                     <span className="text-xs text-gray-600 dark:text-gray-400">Tasks</span>
@@ -838,7 +878,7 @@ const Calendar: React.FC = () => {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Date
@@ -879,7 +919,7 @@ const Calendar: React.FC = () => {
           </div>
 
           {!newEventForm.allDay && (
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                   End Date (Optional)
@@ -905,7 +945,7 @@ const Calendar: React.FC = () => {
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                 Event Type
@@ -940,21 +980,50 @@ const Calendar: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <Input
-              label="Project ID (Optional)"
-              placeholder="Enter project ID"
-              value={newEventForm.projectId || ''}
-              onChange={(e) => setNewEventForm({...newEventForm, projectId: e.target.value})}
-              type="number"
-            />
-            <Input
-              label="Assigned User ID (Optional)"
-              placeholder="Enter user ID"
-              value={newEventForm.assignedUserId || ''}
-              onChange={(e) => setNewEventForm({...newEventForm, assignedUserId: e.target.value})}
-              type="number"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor={projectInputId} className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  Project (Optional)
+                </label>
+                <select
+                  id={projectInputId}
+                  value={selectedProjectId}
+                  onChange={(e) => setNewEventForm({...newEventForm, projectId: e.target.value, assignedUserId: ''})}
+                  disabled={isLoadingProjects}
+                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent dark:bg-gray-800 dark:text-white"
+                >
+                  <option value="">{isLoadingProjects ? 'Loading projects...' : 'No project'}</option>
+                  {myProjects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label htmlFor={assigneeInputId} className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  Assigned User (Optional)
+                </label>
+                <select
+                  id={assigneeInputId}
+                  value={newEventForm.assignedUserId || ''}
+                  onChange={(e) => setNewEventForm({...newEventForm, assignedUserId: e.target.value})}
+                  disabled={!validProject || assignees.isFetching || assignees.isError}
+                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent dark:bg-gray-800 dark:text-white"
+                >
+                  <option value="">{assignees.isFetching ? 'Loading users...' : 'Unassigned'}</option>
+                  {assignees.data?.map(member => (
+                    <option key={member.id} value={member.id}>
+                      {member.firstName} {member.lastName} ({member.username})
+                    </option>
+                  ))}
+                </select>
+                {assignees.isError && (
+                  <div role="alert" className="mt-1 text-sm text-red-600 dark:text-red-400">
+                    <p>Unable to load assignees for this project.</p>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => void assignees.refetch()}>Retry</Button>
+                  </div>
+                )}
+                {validProject && assignees.isSuccess && assignees.data?.length === 0 && (
+                  <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">No eligible assignees for this project.</p>
+                )}
+              </div>
           </div>
 
           <div className="flex justify-end space-x-3 pt-4">
@@ -1013,7 +1082,7 @@ const Calendar: React.FC = () => {
               </div>
             )}
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <h4 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Date & Time</h4>
                 <p className="text-gray-900 dark:text-white">{format(selectedEvent.date, 'EEEE, MMMM d, yyyy')}</p>
@@ -1035,9 +1104,9 @@ const Calendar: React.FC = () => {
             </div>
             {selectedEvent.creator && (
               <div className="flex items-center space-x-3 pt-4 mt-2 border-t border-gray-200 dark:border-gray-700">
-                {selectedEvent.creator.profilePictureFileName ? (
+                {creatorPictureUrl ? (
                   <img
-                    src={`/api/users/profile-picture/${selectedEvent.creator.profilePictureFileName}?t=${Date.now()}`}
+                    src={creatorPictureUrl}
                     alt="Creator"
                     className="h-8 w-8 rounded-full object-cover"
                     onError={(e) => {
@@ -1049,7 +1118,7 @@ const Calendar: React.FC = () => {
                 ) : null}
                 <div
                   className={`h-8 w-8 rounded-full bg-gradient-to-br from-primary-500 to-primary-700 flex items-center justify-center ${
-                    selectedEvent.creator.profilePictureFileName ? 'hidden' : 'flex'
+                    creatorPictureUrl ? 'hidden' : 'flex'
                   }`}
                 >
                   <span className="text-sm font-bold text-white">

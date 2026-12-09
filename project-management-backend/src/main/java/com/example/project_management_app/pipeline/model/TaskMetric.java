@@ -20,20 +20,16 @@ public class TaskMetric {
     private Long teamId;
     private String teamName;
 
-    // Task counts
     private Integer totalTasks;
     private Integer completedTasks;
     private Integer inProgressTasks;
     private Integer overdueTasks;
 
-    // Completion rate
     private Double completionRate;
 
-    // Time metrics
     private Double avgCompletionTimeHours;
     private Double avgTaskAgeDays;
 
-    // User metrics
     private Long activeUsers;
     private Long uniqueAssignees;
 

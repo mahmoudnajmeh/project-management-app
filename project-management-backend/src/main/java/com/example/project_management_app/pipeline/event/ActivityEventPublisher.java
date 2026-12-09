@@ -4,7 +4,7 @@ import com.example.project_management_app.entity.Task;
 import com.example.project_management_app.entity.User;
 import com.example.project_management_app.pipeline.model.UserActivityEvent;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.ApplicationEventPublisher;
+import com.example.project_management_app.pipeline.kafka.ActivityEventProducer;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
@@ -15,7 +15,7 @@ import java.util.Map;
 public class ActivityEventPublisher {
 
     @Autowired
-    private ApplicationEventPublisher applicationEventPublisher;
+    private ActivityEventProducer activityEventProducer;
 
     public void publishTaskCreated(Task task, User assignedBy) {
         Map<String, Object> metadata = new HashMap<>();
@@ -32,7 +32,7 @@ public class ActivityEventPublisher {
                 .timestamp(Instant.now())
                 .build();
 
-        applicationEventPublisher.publishEvent(event);
+        activityEventProducer.sendActivityEvent(event);
     }
 
     public void publishTaskCompleted(Task task, User completedBy) {
@@ -50,7 +50,7 @@ public class ActivityEventPublisher {
                 .timestamp(Instant.now())
                 .build();
 
-        applicationEventPublisher.publishEvent(event);
+        activityEventProducer.sendActivityEvent(event);
     }
 
     private Double calculateCompletionTime(Task task) {

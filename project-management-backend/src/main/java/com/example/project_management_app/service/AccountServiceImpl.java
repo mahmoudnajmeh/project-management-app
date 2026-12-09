@@ -20,6 +20,10 @@ import java.io.IOException;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
+/**
+ * Manages account credentials, profile data, OAuth login, and password reset
+ * tokens through the configured repositories and email service.
+ */
 @Service
 @Transactional
 public class AccountServiceImpl implements AccountService {
@@ -95,7 +99,6 @@ public class AccountServiceImpl implements AccountService {
             currentUser.setLastName(userDto.getLastName());
         }
 
-        // ADD THIS BLOCK - Allow username change
         if (userDto.getUsername() != null && !userDto.getUsername().equals(currentUser.getUsername())) {
             if (userRepository.existsByUsername(userDto.getUsername())) {
                 throw new RuntimeException("Username is already taken");
@@ -179,22 +182,18 @@ public class AccountServiceImpl implements AccountService {
     public void changePassword(PasswordChangeRequest passwordRequest) {
         User currentUser = getCurrentUser();
 
-        // Verify current password
         if (!passwordEncoder.matches(passwordRequest.getCurrentPassword(), currentUser.getPassword())) {
             throw new RuntimeException("Current password is incorrect");
         }
 
-        // Check if new password and confirm password match
         if (!passwordRequest.getNewPassword().equals(passwordRequest.getConfirmPassword())) {
             throw new RuntimeException("New password and confirmation do not match");
         }
 
-        // Check if new password is same as old password
         if (passwordEncoder.matches(passwordRequest.getNewPassword(), currentUser.getPassword())) {
             throw new RuntimeException("New password must be different from current password");
         }
 
-        // Encode and set new password
         currentUser.setPassword(passwordEncoder.encode(passwordRequest.getNewPassword()));
         currentUser.setLastActivity(LocalDateTime.now());
 
@@ -215,17 +214,14 @@ public class AccountServiceImpl implements AccountService {
         System.out.println("✅ User found: " + user.getEmail());
         System.out.println("User name: " + user.getFirstName() + " " + user.getLastName());
 
-        // Delete any existing reset tokens for this user
         passwordResetTokenRepository.deleteByUser(user);
         System.out.println("Deleted existing reset tokens");
 
-        // Generate new token
         String token = java.util.UUID.randomUUID().toString();
         PasswordResetToken resetToken = new PasswordResetToken(token, user);
         passwordResetTokenRepository.save(resetToken);
         System.out.println("Generated new reset token: " + token);
 
-        // Send email
         String resetLink = "http://localhost:3000/reset-password?token=" + token;
         System.out.println("Reset link: " + resetLink);
 

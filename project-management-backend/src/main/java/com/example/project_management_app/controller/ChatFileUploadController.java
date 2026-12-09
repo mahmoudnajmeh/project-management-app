@@ -19,6 +19,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * Handles chat file uploads and downloads, selecting response content types
+ * from file extensions.
+ */
 @RestController
 @RequestMapping("/api/chat")
 public class ChatFileUploadController {
@@ -88,7 +92,6 @@ public class ChatFileUploadController {
         String extension = filename.substring(filename.lastIndexOf(".") + 1).toLowerCase();
 
         switch (extension) {
-            // Microsoft Office
             case "doc": return "application/msword";
             case "docx": return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
             case "xls": return "application/vnd.ms-excel";
@@ -96,10 +99,8 @@ public class ChatFileUploadController {
             case "ppt": return "application/vnd.ms-powerpoint";
             case "pptx": return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
-            // Adobe PDF
             case "pdf": return "application/pdf";
 
-            // Images
             case "jpg": case "jpeg": return "image/jpeg";
             case "png": return "image/png";
             case "gif": return "image/gif";
@@ -107,20 +108,17 @@ public class ChatFileUploadController {
             case "webp": return "image/webp";
             case "svg": return "image/svg+xml";
 
-            // Text
             case "txt": return "text/plain";
             case "csv": return "text/csv";
             case "xml": return "application/xml";
             case "json": return "application/json";
 
-            // Archives
             case "zip": return "application/zip";
             case "rar": return "application/x-rar-compressed";
             case "7z": return "application/x-7z-compressed";
             case "tar": return "application/x-tar";
             case "gz": return "application/gzip";
 
-            // Code
             case "java": return "text/x-java-source";
             case "py": return "text/x-python";
             case "js": return "application/javascript";
@@ -134,7 +132,6 @@ public class ChatFileUploadController {
             case "class": return "application/java-vm";
             case "jar": return "application/java-archive";
 
-            // Default
             default: return "application/octet-stream";
         }
     }

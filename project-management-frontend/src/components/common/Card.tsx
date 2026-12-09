@@ -16,14 +16,14 @@ const Card: React.FC<CardProps> = ({
   const paddings = {
     none: '',
     sm: 'p-3',
-    md: 'p-6',
-    lg: 'p-8',
+    md: 'p-6 max-sm:p-4',
+    lg: 'p-8 max-sm:p-4',
   };
 
   return (
     <div
       className={cn(
-        'bg-white dark:bg-gray-800 rounded-lg shadow border border-gray-200 dark:border-gray-700',
+        'min-w-0 bg-white dark:bg-gray-800 rounded-lg shadow border border-gray-200 dark:border-gray-700',
         paddings[padding],
         hover && 'transition-all duration-200 hover:shadow-lg hover:-translate-y-1',
         className
@@ -52,7 +52,7 @@ export const CardHeader: React.FC<CardHeaderProps> = ({
   return (
     <div className={cn('mb-4', className)} {...props}>
       {(title || subtitle || action) && (
-        <div className="flex items-center justify-between mb-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
           <div>
             {title && (
               <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
@@ -81,7 +81,7 @@ export const CardContent: React.FC<CardContentProps> = ({
   ...props
 }) => {
   return (
-    <div className={cn('text-gray-600 dark:text-gray-300', className)} {...props}>
+    <div className={cn('min-w-0 text-gray-600 dark:text-gray-300', className)} {...props}>
       {children}
     </div>
   );

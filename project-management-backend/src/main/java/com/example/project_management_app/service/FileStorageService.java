@@ -11,6 +11,10 @@ import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.UUID;
 
+/**
+ * Stores profile pictures and team photos in configured local directories
+ * using generated filenames and exposes URLs for retrieving them.
+ */
 @Service
 public class FileStorageService {
 
@@ -21,23 +25,19 @@ public class FileStorageService {
     private String teamPhotosDir;
 
     public String storeProfilePicture(MultipartFile file, Long userId) throws IOException {
-        // Create directory if it doesn't exist
         Path uploadPath = Paths.get(profilePicturesDir);
         if (!Files.exists(uploadPath)) {
             Files.createDirectories(uploadPath);
         }
 
-        // Get file extension
         String originalFileName = StringUtils.cleanPath(file.getOriginalFilename());
         String fileExtension = "";
         if (originalFileName.contains(".")) {
             fileExtension = originalFileName.substring(originalFileName.lastIndexOf("."));
         }
 
-        // Generate unique filename with extension
         String uniqueFileName = "user_" + userId + "_" + UUID.randomUUID().toString() + fileExtension;
 
-        // Save file
         Path filePath = uploadPath.resolve(uniqueFileName);
         Files.copy(file.getInputStream(), filePath, StandardCopyOption.REPLACE_EXISTING);
 
@@ -45,23 +45,19 @@ public class FileStorageService {
     }
 
     public String storeTeamPhoto(MultipartFile file, Long teamId) throws IOException {
-        // Create directory if it doesn't exist
         Path uploadPath = Paths.get(teamPhotosDir);
         if (!Files.exists(uploadPath)) {
             Files.createDirectories(uploadPath);
         }
 
-        // Get file extension
         String originalFileName = StringUtils.cleanPath(file.getOriginalFilename());
         String fileExtension = "";
         if (originalFileName.contains(".")) {
             fileExtension = originalFileName.substring(originalFileName.lastIndexOf("."));
         }
 
-        // Generate unique filename with extension
         String uniqueFileName = "team_" + teamId + "_" + UUID.randomUUID().toString() + fileExtension;
 
-        // Save file
         Path filePath = uploadPath.resolve(uniqueFileName);
         Files.copy(file.getInputStream(), filePath, StandardCopyOption.REPLACE_EXISTING);
 

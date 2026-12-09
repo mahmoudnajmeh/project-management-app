@@ -70,7 +70,6 @@ class ProjectControllerTest {
         project.setCreatedAt(LocalDateTime.parse("2025-12-19T10:36:40.361474"));
         project.setUpdatedAt(LocalDateTime.parse("2026-01-28T09:22:34.919156"));
 
-        // IMPORTANT: Initialize tasks to avoid NullPointerException
         project.setTasks(new ArrayList<>());
 
         projectList = Arrays.asList(project);
@@ -105,7 +104,7 @@ class ProjectControllerTest {
     void getProjectAccessDenied() throws Exception {
         Long projectId = 1L;
         User differentUser = new User();
-        differentUser.setId(3L); // Different from creator (2L)
+        differentUser.setId(3L);
 
         when(projectService.getProjectById(projectId)).thenReturn(project);
         when(accountService.getCurrentUser()).thenReturn(differentUser);

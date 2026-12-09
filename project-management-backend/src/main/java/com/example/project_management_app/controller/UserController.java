@@ -8,6 +8,7 @@ import com.example.project_management_app.repository.UserRepository;
 import com.example.project_management_app.service.AccountService;
 import com.example.project_management_app.service.EmailService;
 import com.example.project_management_app.service.FileStorageService;
+import com.example.project_management_app.service.ProjectAssigneeService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -37,6 +38,9 @@ public class UserController {
 
     @Autowired
     private EmailService emailService;
+
+    @Autowired
+    private ProjectAssigneeService projectAssigneeService;
 
     @GetMapping("/me")
     public ResponseEntity<User> getCurrentUser() {
@@ -149,6 +153,21 @@ public class UserController {
             errorResponse.put("error", "Failed to delete profile picture");
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(errorResponse);
         }
+    }
+
+    @GetMapping("/project/{projectId}/assignees")
+    public ResponseEntity<List<Map<String, Object>>> getProjectAssignees(@PathVariable Long projectId) {
+        List<Map<String, Object>> assignees = projectAssigneeService.getEligibleUsers(projectId).stream()
+                .map(user -> {
+                    Map<String, Object> item = new HashMap<>();
+                    item.put("id", user.getId());
+                    item.put("username", user.getUsername());
+                    item.put("firstName", user.getFirstName());
+                    item.put("lastName", user.getLastName());
+                    return item;
+                })
+                .toList();
+        return ResponseEntity.ok(assignees);
     }
 
     @GetMapping

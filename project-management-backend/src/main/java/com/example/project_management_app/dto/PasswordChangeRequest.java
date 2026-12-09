@@ -20,7 +20,6 @@ public class PasswordChangeRequest {
     @NotBlank(message = "Password confirmation is required")
     private String confirmPassword;
 
-    // Getters and Setters
     public String getCurrentPassword() {
         return currentPassword;
     }

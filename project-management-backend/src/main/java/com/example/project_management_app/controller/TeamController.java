@@ -16,6 +16,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * Exposes team lifecycle, membership, and photo upload and retrieval endpoints.
+ */
 @RestController
 @RequestMapping("/api/teams")
 public class TeamController {
@@ -86,7 +89,6 @@ public class TeamController {
         }
     }
 
-    // Member management endpoints
     @GetMapping("/{teamId}/members")
     public ResponseEntity<?> getTeamMembers(@PathVariable Long teamId) {
         try {
@@ -129,7 +131,6 @@ public class TeamController {
         return ResponseEntity.ok(Map.of("isInTeam", isInTeam));
     }
 
-    // Team photo endpoints
     @PostMapping("/{teamId}/photo")
     public ResponseEntity<?> uploadTeamPhoto(
             @PathVariable Long teamId,
@@ -161,7 +162,6 @@ public class TeamController {
 
             byte[] image = fileStorageService.loadTeamPhoto(team.getTeamPhotoFileName());
 
-            // Determine content type based on file extension
             String fileName = team.getTeamPhotoFileName();
             String contentType = "image/jpeg";
             if (fileName.endsWith(".png")) {
@@ -216,7 +216,6 @@ public class TeamController {
                     debug.put("fileExists", true);
                     debug.put("fileSize", image.length);
 
-                    // Check file extension
                     String fileName = team.getTeamPhotoFileName();
                     debug.put("fileName", fileName);
                     debug.put("hasExtension", fileName.contains("."));

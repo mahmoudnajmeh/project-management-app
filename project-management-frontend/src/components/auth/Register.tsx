@@ -126,7 +126,7 @@ const Register: React.FC = () => {
           <CardHeader title="Sign up for free" />
           <form onSubmit={handleSubmit(onSubmit)}>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Input
                   {...register('firstName')}
                   label="First Name"

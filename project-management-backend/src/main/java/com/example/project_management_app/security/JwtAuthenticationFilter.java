@@ -12,24 +12,53 @@ import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.web.filter.OncePerRequestFilter;
+
 import java.io.IOException;
 import java.util.Collections;
 
+/**
+ * Authenticates HTTP bearer tokens and populates an empty security context
+ * with the token username and {@code ROLE_USER}. WebSocket and SockJS paths
+ * bypass this filter because STOMP authentication is handled separately.
+ */
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
+    /**
+     * Validates bearer tokens and extracts the username used for HTTP authentication.
+     */
     private final JwtUtil jwtUtil;
 
+    /**
+     * Creates a bearer-token filter backed by the supplied JWT utility.
+     *
+     * @param jwtUtil the token validation and username extraction utility
+     */
     public JwtAuthenticationFilter(JwtUtil jwtUtil) {
         this.jwtUtil = jwtUtil;
     }
 
+    /**
+     * Identifies WebSocket and SockJS requests that bypass HTTP token filtering.
+     *
+     * @param request the incoming HTTP request
+     * @return whether the request path starts with {@code /ws} or contains {@code /ws/}
+     */
     @Override
     public boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI();
-        // Skip WebSocket and SockJS endpoints
         return path.startsWith("/ws") || path.contains("/ws/");
     }
 
+    /**
+     * Validates a bearer token and authenticates its username if the security
+     * context is empty. Continues the chain when a token is absent or unreadable.
+     *
+     * @param request the request containing an optional Authorization header
+     * @param response the response passed to the remaining filter chain
+     * @param chain the remaining HTTP filters
+     * @throws ServletException if a downstream filter reports a servlet failure
+     * @throws IOException if request or response processing fails
+     */
     @Override
     public void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {

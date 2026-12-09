@@ -19,20 +19,16 @@ public class TeamPerformanceMetric {
     private Long teamId;
     private String teamName;
 
-    // Velocity metrics
     private Integer tasksCompleted;
     private Integer tasksStarted;
     private Double velocityTrend;
 
-    // Quality metrics
     private Integer reopensCount;
     private Double firstTimeRightRate;
 
-    // Workload metrics
     private Integer avgTasksPerMember;
     private Integer overdueTasksCount;
 
-    // Productivity metrics
     private Double productivityScore;
     private Map<Long, Integer> memberTaskCounts;
 

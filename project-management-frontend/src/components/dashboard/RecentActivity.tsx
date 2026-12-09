@@ -1,3 +1,4 @@
+import { getProfilePictureUrl } from '../../utils/profilePicture';
 import React, { useState, useEffect } from 'react';
 import { Clock, RefreshCw } from 'lucide-react';
 import Card, { CardHeader, CardContent } from '../common/Card';
@@ -18,12 +19,24 @@ interface Activity {
     lastName: string;
     profilePictureUrl?: string;
     profilePictureFileName?: string;
-  };
+  } | null;
   entity: {
     id: number;
     type: string;
   };
 }
+
+const calendarActivityActions: Record<string, string> = {
+  MEETING_CREATED: 'created meeting',
+  MEETING_UPDATED: 'updated meeting',
+  MEETING_DELETED: 'deleted meeting',
+  CUSTOM_EVENT_CREATED: 'created custom event',
+  CUSTOM_EVENT_UPDATED: 'updated custom event',
+  CUSTOM_EVENT_DELETED: 'deleted custom event',
+  CALENDAR_EVENT_CREATED: 'created calendar event',
+  CALENDAR_EVENT_UPDATED: 'updated calendar event',
+  CALENDAR_EVENT_DELETED: 'deleted calendar event',
+};
 
 const RecentActivity: React.FC = () => {
   const [activities, setActivities] = useState<Activity[]>([]);
@@ -50,11 +63,6 @@ const RecentActivity: React.FC = () => {
     fetchActivities();
   }, []);
 
-  const getProfilePictureUrl = (fileName: string | undefined) => {
-    if (!fileName) return null;
-    const baseURL = api.defaults.baseURL || 'http://localhost:8080/api';
-    return `${baseURL}/users/profile-picture/${fileName}?t=${Date.now()}`;
-  };
 
   const handleImageError = (activityId: string) => {
     setImageErrors(prev => new Set(prev).add(activityId));
@@ -124,15 +132,17 @@ const RecentActivity: React.FC = () => {
               No recent activity
             </h3>
             <p className="text-gray-600 dark:text-gray-400">
-              When team members create or update projects and tasks, they'll appear here
+              When team members create, update, or delete projects, tasks, meetings, and custom events, they'll appear here
             </p>
           </div>
         ) : (
           <div className="space-y-4">
             {activities.map((activity) => {
               const activityId = `${activity.type}-${activity.id}-${activity.createdAt}`;
-              const profileUrl = getProfilePictureUrl(activity.user.profilePictureFileName);
+              const profileUrl = getProfilePictureUrl(activity.user);
               const showImage = profileUrl && !imageErrors.has(activityId);
+              const actor = activity.user;
+              const actorName = [actor?.firstName, actor?.lastName].filter(Boolean).join(' ') || actor?.name || 'Unknown user';
               
               return (
                 <div key={activityId} className="flex items-start space-x-3">
@@ -140,7 +150,7 @@ const RecentActivity: React.FC = () => {
                     <div className="flex-shrink-0">
                       <img 
                         src={profileUrl}
-                        alt={activity.user.firstName}
+                        alt={actorName}
                         className="h-8 w-8 rounded-full object-cover"
                         onError={() => handleImageError(activityId)}
                       />
@@ -148,17 +158,17 @@ const RecentActivity: React.FC = () => {
                   ) : (
                     <div className="h-8 w-8 rounded-full bg-gradient-to-br from-primary-500 to-primary-700 flex items-center justify-center flex-shrink-0">
                       <span className="text-xs font-bold text-white">
-                        {getInitials(activity.user.firstName, activity.user.lastName)}
+                        {getInitials(actor?.firstName || '', actor?.lastName || '')}
                       </span>
                     </div>
                   )}
                   <div className="flex-1 min-w-0">
                     <p className="text-sm text-gray-900 dark:text-white">
                       <span className="font-semibold">
-                        {activity.user.firstName} {activity.user.lastName}
+                        {actorName}
                       </span>{' '}
                       <span className="text-gray-600 dark:text-gray-400">
-                        {activity.action}{' '}
+                        {calendarActivityActions[activity.type] || activity.action}{' '}
                         <span className="font-medium text-primary-600 dark:text-primary-400">
                           {activity.content}
                         </span>

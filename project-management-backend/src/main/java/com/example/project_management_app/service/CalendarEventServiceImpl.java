@@ -2,10 +2,12 @@ package com.example.project_management_app.service;
 
 import com.example.project_management_app.dto.CalendarEventDto;
 import com.example.project_management_app.entity.CalendarEvent;
+import com.example.project_management_app.entity.CalendarActivity;
 import com.example.project_management_app.entity.Project;
 import com.example.project_management_app.entity.Team;
 import com.example.project_management_app.entity.User;
 import com.example.project_management_app.repository.CalendarEventRepository;
+import com.example.project_management_app.repository.CalendarActivityRepository;
 import com.example.project_management_app.repository.ProjectRepository;
 import com.example.project_management_app.repository.TeamRepository;
 import com.example.project_management_app.repository.UserRepository;
@@ -19,12 +21,19 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+/**
+ * Persists calendar events, restricts updates and deletions to their creators,
+ * and notifies team members about event changes.
+ */
 @Service
 @Transactional
 public class CalendarEventServiceImpl implements CalendarEventService {
 
     @Autowired
     private CalendarEventRepository calendarEventRepository;
+
+    @Autowired
+    private CalendarActivityRepository calendarActivityRepository;
 
     @Autowired
     private ProjectRepository projectRepository;
@@ -73,18 +82,20 @@ public class CalendarEventServiceImpl implements CalendarEventService {
         }
 
         CalendarEvent savedEvent = calendarEventRepository.save(event);
+        recordActivity(currentUser, savedEvent, CalendarActivity.Operation.CREATED);
 
         List<User> teamMembers = userService.getUsersInSameTeam(currentUser);
 
         String notificationContent = currentUser.getFirstName() + " created calendar event: " + event.getTitle();
-        notificationService.createNotificationForUsers(
+        notificationService.createCalendarNotificationForUsers(
                 teamMembers,
                 notificationContent,
                 "CALENDAR_EVENT_CREATED",
                 savedEvent.getId(),
-                "CALENDAR_EVENT",
                 currentUser.getId(),
-                currentUser.getFirstName() + " " + currentUser.getLastName()
+                currentUser.getFirstName() + " " + currentUser.getLastName(),
+                savedEvent.getType(),
+                savedEvent.getTitle()
         );
 
         return savedEvent;
@@ -134,18 +145,20 @@ public class CalendarEventServiceImpl implements CalendarEventService {
         }
 
         CalendarEvent updatedEvent = calendarEventRepository.save(event);
+        recordActivity(currentUser, updatedEvent, CalendarActivity.Operation.UPDATED);
 
         List<User> teamMembers = userService.getUsersInSameTeam(currentUser);
 
         String notificationContent = currentUser.getFirstName() + " updated calendar event: " + event.getTitle();
-        notificationService.createNotificationForUsers(
+        notificationService.createCalendarNotificationForUsers(
                 teamMembers,
                 notificationContent,
                 "CALENDAR_EVENT_UPDATED",
                 event.getId(),
-                "CALENDAR_EVENT",
                 currentUser.getId(),
-                currentUser.getFirstName() + " " + currentUser.getLastName()
+                currentUser.getFirstName() + " " + currentUser.getLastName(),
+                updatedEvent.getType(),
+                updatedEvent.getTitle()
         );
 
         return updatedEvent;
@@ -163,17 +176,25 @@ public class CalendarEventServiceImpl implements CalendarEventService {
         List<User> teamMembers = userService.getUsersInSameTeam(currentUser);
 
         String notificationContent = currentUser.getFirstName() + " deleted calendar event: " + event.getTitle();
-        notificationService.createNotificationForUsers(
+        recordActivity(currentUser, event, CalendarActivity.Operation.DELETED);
+        notificationService.createCalendarNotificationForUsers(
                 teamMembers,
                 notificationContent,
                 "CALENDAR_EVENT_DELETED",
                 event.getId(),
-                "CALENDAR_EVENT",
                 currentUser.getId(),
-                currentUser.getFirstName() + " " + currentUser.getLastName()
+                currentUser.getFirstName() + " " + currentUser.getLastName(),
+                event.getType(),
+                event.getTitle()
         );
 
         calendarEventRepository.deleteById(id);
+    }
+
+    private void recordActivity(User actor, CalendarEvent event, CalendarActivity.Operation operation) {
+        if ("meeting".equals(event.getType()) || "custom".equals(event.getType())) {
+            calendarActivityRepository.save(new CalendarActivity(actor, event, operation));
+        }
     }
 
     @Override
@@ -181,7 +202,6 @@ public class CalendarEventServiceImpl implements CalendarEventService {
         CalendarEvent event = calendarEventRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Calendar event not found with id: " + id));
 
-        // Fetch creator details
         if (event.getCreator() != null) {
             event.getCreator().getFirstName();
             event.getCreator().getLastName();
@@ -201,15 +221,15 @@ public class CalendarEventServiceImpl implements CalendarEventService {
     @Override
     public List<CalendarEvent> getUserEvents() {
         User currentUser = accountService.getCurrentUser();
-        List<CalendarEvent> userEvents = calendarEventRepository.findByCreatedBy(currentUser.getId());
+        List<CalendarEvent> userEvents = calendarEventRepository.findByCreator_IdAndCreatorIsNotNull(currentUser.getId());
 
-        List<Team> userTeams = teamRepository.findByMemberId(currentUser.getId());
+        List<Team> userTeams = teamRepository.findByMembers_IdAndMembers_IdIsNotNull(currentUser.getId());
         List<CalendarEvent> teamEvents = new ArrayList<>();
 
         for (Team team : userTeams) {
-            List<Project> teamProjects = projectRepository.findByTeam(team);
+            List<Project> teamProjects = projectRepository.findByTeamAndTeamIsNotNull(team);
             for (Project project : teamProjects) {
-                List<CalendarEvent> projectEvents = calendarEventRepository.findByProjectId(project.getId());
+                List<CalendarEvent> projectEvents = calendarEventRepository.findByProjectIdAndProjectIdIsNotNullAndCreator_IdAndCreatorIsNotNull(project.getId(), currentUser.getId());
                 teamEvents.addAll(projectEvents);
             }
         }
@@ -226,15 +246,16 @@ public class CalendarEventServiceImpl implements CalendarEventService {
     @Override
     public List<CalendarEvent> getEventsBetween(LocalDateTime start, LocalDateTime end) {
         User currentUser = accountService.getCurrentUser();
-        List<CalendarEvent> userEvents = calendarEventRepository.findEventsBetweenDates(currentUser.getId(), start, end);
+        List<CalendarEvent> userEvents = calendarEventRepository.findByCreator_IdAndCreatorIsNotNullAndEventDateBetweenOrCreator_IdAndCreatorIsNotNullAndEndDateBetween(
+                currentUser.getId(), start, end, currentUser.getId(), start, end);
 
-        List<Team> userTeams = teamRepository.findByMemberId(currentUser.getId());
+        List<Team> userTeams = teamRepository.findByMembers_IdAndMembers_IdIsNotNull(currentUser.getId());
         List<CalendarEvent> teamEvents = new ArrayList<>();
 
         for (Team team : userTeams) {
-            List<Project> teamProjects = projectRepository.findByTeam(team);
+            List<Project> teamProjects = projectRepository.findByTeamAndTeamIsNotNull(team);
             for (Project project : teamProjects) {
-                List<CalendarEvent> projectEvents = calendarEventRepository.findByProjectId(project.getId());
+                List<CalendarEvent> projectEvents = calendarEventRepository.findByProjectIdAndProjectIdIsNotNullAndCreator_IdAndCreatorIsNotNull(project.getId(), currentUser.getId());
                 for (CalendarEvent event : projectEvents) {
                     if ((event.getEventDate().isAfter(start) || event.getEventDate().isEqual(start)) &&
                             (event.getEventDate().isBefore(end) || event.getEventDate().isEqual(end))) {
@@ -256,15 +277,15 @@ public class CalendarEventServiceImpl implements CalendarEventService {
     @Override
     public List<CalendarEvent> getEventsByType(String type) {
         User currentUser = accountService.getCurrentUser();
-        List<CalendarEvent> userEvents = calendarEventRepository.findByType(currentUser.getId(), type);
+        List<CalendarEvent> userEvents = calendarEventRepository.findByCreator_IdAndCreatorIsNotNullAndTypeAndTypeIsNotNull(currentUser.getId(), type);
 
-        List<Team> userTeams = teamRepository.findByMemberId(currentUser.getId());
+        List<Team> userTeams = teamRepository.findByMembers_IdAndMembers_IdIsNotNull(currentUser.getId());
         List<CalendarEvent> teamEvents = new ArrayList<>();
 
         for (Team team : userTeams) {
-            List<Project> teamProjects = projectRepository.findByTeam(team);
+            List<Project> teamProjects = projectRepository.findByTeamAndTeamIsNotNull(team);
             for (Project project : teamProjects) {
-                List<CalendarEvent> projectEvents = calendarEventRepository.findByProjectId(project.getId());
+                List<CalendarEvent> projectEvents = calendarEventRepository.findByProjectIdAndProjectIdIsNotNullAndCreator_IdAndCreatorIsNotNull(project.getId(), currentUser.getId());
                 for (CalendarEvent event : projectEvents) {
                     if (event.getType().equals(type)) {
                         teamEvents.add(event);
@@ -284,7 +305,7 @@ public class CalendarEventServiceImpl implements CalendarEventService {
 
     @Override
     public List<CalendarEvent> getProjectEvents(Long projectId) {
-        List<CalendarEvent> events = calendarEventRepository.findByProjectId(projectId);
+        List<CalendarEvent> events = calendarEventRepository.findByProjectIdAndProjectIdIsNotNullAndCreator_IdAndCreatorIsNotNull(projectId, accountService.getCurrentUser().getId());
         enrichEventsWithCreatorDetails(events);
         return events;
     }

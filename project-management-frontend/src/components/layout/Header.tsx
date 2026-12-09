@@ -1,4 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import { usePersistentState } from '../../hooks/usePersistentState';
+import { oneOf } from '../../utils/uiPreferences';
+import { getProfilePictureUrl } from '../../utils/profilePicture';
+import React, { useState, useEffect, useRef } from 'react';
+import FloatingPanel from '../common/FloatingPanel';
 import { Menu, Bell, Search, Sun, Moon, User, CheckCheck, Trash2, X } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { useChat } from '../../hooks/useChat';
@@ -35,7 +39,11 @@ interface SearchResult {
 
 const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
   const { user, logout } = useAuth();
-  const [isDarkMode, setIsDarkMode] = useState(false);
+  const searchAnchor = useRef<HTMLDivElement>(null);
+  const notificationAnchor = useRef<HTMLButtonElement>(null);
+  const profileAnchor = useRef<HTMLButtonElement>(null);
+  const [theme, setTheme] = usePersistentState<string>('appearance.theme', 'dark', oneOf(['dark', 'light']));
+  const isDarkMode = theme === 'dark';
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showSearchResults, setShowSearchResults] = useState(false);
@@ -136,10 +144,9 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
       const profiles: Record<number, { avatar?: string }> = {};
       
       response.data.forEach((user: any) => {
-        if (user.profilePictureFileName) {
-          profiles[user.id] = {
-            avatar: `/api/users/profile-picture/${user.profilePictureFileName}`
-          };
+        const avatar = getProfilePictureUrl(user);
+        if (avatar) {
+          profiles[user.id] = { avatar };
         }
       });
       
@@ -185,12 +192,7 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
   };
 
   const toggleDarkMode = () => {
-    setIsDarkMode(!isDarkMode);
-    if (isDarkMode) {
-      document.documentElement.classList.remove('dark');
-    } else {
-      document.documentElement.classList.add('dark');
-    }
+    setTheme(previous => previous === 'dark' ? 'light' : 'dark');
   };
 
   const fetchDatabaseNotifications = async () => {
@@ -359,14 +361,6 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
     return `${user.firstName?.[0] || ''}${user.lastName?.[0] || ''}`.toUpperCase() || 'U';
   };
 
-  const getProfilePictureUrl = () => {
-    if (!user) return undefined;
-    const timestamp = Date.now();
-    if (user.profilePictureFileName) {
-      return `/api/users/profile-picture/${user.profilePictureFileName}?t=${timestamp}`;
-    }
-    return undefined;
-  };
 
   const formatTime = (timestamp: string) => {
     try {
@@ -387,7 +381,7 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
     }
   };
 
-  const profilePictureUrl = getProfilePictureUrl();
+  const profilePictureUrl = getProfilePictureUrl(user);
 
   return (
     <>
@@ -409,7 +403,7 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
               </div>
             </div>
 
-            <div className="flex-1 max-w-2xl mx-4 hidden md:block relative">
+            <div ref={searchAnchor} className="min-w-0 flex-1 max-w-2xl mx-4 hidden md:block relative">
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
                 <input
@@ -435,7 +429,7 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
               </div>
 
               {showSearchResults && (
-                <div className="absolute top-full left-0 right-0 mt-2 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 z-50 max-h-96 overflow-y-auto">
+                <FloatingPanel anchorRef={searchAnchor} onClose={() => setShowSearchResults(false)} className="bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700">
                   {isSearching ? (
                     <div className="p-4 text-center text-gray-500 dark:text-gray-400">
                       Searching...
@@ -479,15 +473,16 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
                       ))}
                     </div>
                   )}
-                </div>
+                </FloatingPanel>
               )}
             </div>
 
-            <div className="flex items-center space-x-2">
+            <div className="flex shrink-0 items-center space-x-2">
               <button
                 onClick={toggleDarkMode}
                 className="p-2 rounded-md text-gray-500 hover:text-gray-600 dark:text-gray-400 dark:hover:text-gray-300"
                 aria-label="Toggle dark mode"
+                aria-pressed={isDarkMode}
               >
                 {isDarkMode ? (
                   <Sun className="h-5 w-5" />
@@ -498,6 +493,7 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
 
               <div className="relative">
                 <button
+                  ref={notificationAnchor}
                   onClick={() => {
                     setShowNotifications(!showNotifications);
                     if (!showNotifications) {
@@ -516,12 +512,7 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
                 </button>
 
                 {showNotifications && (
-                  <>
-                    <div
-                      className="fixed inset-0 z-10"
-                      onClick={() => setShowNotifications(false)}
-                    />
-                    <div className="absolute right-0 mt-2 w-96 max-h-96 overflow-y-auto rounded-md shadow-lg py-1 bg-white dark:bg-gray-800 ring-1 ring-black ring-opacity-5 z-20">
+                  <FloatingPanel anchorRef={notificationAnchor} width={384} onClose={() => setShowNotifications(false)} className="rounded-md shadow-lg py-1 bg-white dark:bg-gray-800 ring-1 ring-black ring-opacity-5">
                       <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex justify-between items-center">
                         <div>
                           <p className="text-sm font-medium text-gray-900 dark:text-white">
@@ -599,15 +590,15 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
                           </div>
                         ))
                       )}
-                    </div>
-                  </>
+                  </FloatingPanel>
                 )}
               </div>
 
               <div className="relative">
                 <button
+                  ref={profileAnchor}
                   onClick={() => setShowProfileMenu(!showProfileMenu)}
-                  className="flex items-center space-x-2 p-2 rounded-md hover:bg-gray-100 dark:hover:bg-gray-800"
+                  className="flex min-w-0 items-center space-x-2 p-2 rounded-md hover:bg-gray-100 dark:hover:bg-gray-800"
                 >
                   {profilePictureUrl ? (
                     <img
@@ -622,8 +613,8 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
                       </span>
                     </div>
                   )}
-                  <div className="hidden md:block text-left">
-                    <p className="text-sm font-medium text-gray-900 dark:text-white">
+                  <div className="hidden md:block min-w-0 max-w-[12rem] text-left">
+                    <p className="truncate text-sm font-medium text-gray-900 dark:text-white">
                       {user?.firstName} {user?.lastName}
                     </p>
                     <p className="text-xs text-gray-500 dark:text-gray-400">
@@ -633,12 +624,7 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
                 </button>
 
                 {showProfileMenu && (
-                  <>
-                    <div
-                      className="fixed inset-0 z-10"
-                      onClick={() => setShowProfileMenu(false)}
-                    />
-                    <div className="absolute right-0 mt-2 w-48 rounded-md shadow-lg py-1 bg-white dark:bg-gray-800 ring-1 ring-black ring-opacity-5 z-20">
+                  <FloatingPanel anchorRef={profileAnchor} width={192} onClose={() => setShowProfileMenu(false)} className="rounded-md shadow-lg py-1 bg-white dark:bg-gray-800 ring-1 ring-black ring-opacity-5">
                       <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700">
                         <p className="text-sm font-medium text-gray-900 dark:text-white">
                           {user?.firstName} {user?.lastName}
@@ -675,8 +661,7 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
                       >
                         Sign out
                       </button>
-                    </div>
-                  </>
+                  </FloatingPanel>
                 )}
               </div>
             </div>

@@ -10,6 +10,7 @@ import com.example.project_management_app.repository.ProjectRepository;
 import com.example.project_management_app.repository.TaskRepository;
 import com.example.project_management_app.repository.TeamRepository;
 import com.example.project_management_app.repository.UserRepository;
+
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,6 +21,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+/**
+ * Persists task changes, enforces update and deletion permissions, and notifies
+ * team members. Task creation and completion also publish activity events.
+ */
 @Service
 @Transactional
 public class TaskServiceImpl implements TaskService {
@@ -48,10 +53,15 @@ public class TaskServiceImpl implements TaskService {
     @Autowired
     private ActivityEventPublisher activityEventPublisher;
 
+    @Autowired
+    private ProjectAssigneeService projectAssigneeService;
+
     @Override
     public Task createTask(TaskDto taskDto) {
         Project project = projectRepository.findById(taskDto.getProjectId())
                 .orElseThrow(() -> new RuntimeException("Project not found"));
+
+        projectAssigneeService.validateAssignee(taskDto.getProjectId(), taskDto.getAssignedUserId());
 
         User assignedUser = userRepository.findById(taskDto.getAssignedUserId())
                 .orElseThrow(() -> new RuntimeException("User not found"));
@@ -88,7 +98,6 @@ public class TaskServiceImpl implements TaskService {
                 currentUser.getFirstName() + " " + currentUser.getLastName()
         );
 
-        // Publish event for data pipeline
         activityEventPublisher.publishTaskCreated(savedTask, currentUser);
 
         return savedTask;
@@ -99,7 +108,6 @@ public class TaskServiceImpl implements TaskService {
         Task task = getTaskById(id);
         User currentUser = accountService.getCurrentUser();
 
-        // Check authorization FIRST
         boolean canUpdate = checkTaskAuthorization(task, currentUser);
         if (!canUpdate) {
             throw new RuntimeException("You are not authorized to update this task");
@@ -125,6 +133,7 @@ public class TaskServiceImpl implements TaskService {
             task.setDueDate(LocalDateTime.parse(taskDto.getDueDate()));
         }
         if (isAssignedUserChanged && taskDto.getAssignedUserId() != null) {
+            projectAssigneeService.validateAssignee(task.getProject().getId(), taskDto.getAssignedUserId());
             User newAssignedUser = userRepository.findById(taskDto.getAssignedUserId())
                     .orElseThrow(() -> new RuntimeException("User not found"));
             task.setAssignedUser(newAssignedUser);
@@ -166,7 +175,6 @@ public class TaskServiceImpl implements TaskService {
                 currentUser.getFirstName() + " " + currentUser.getLastName()
         );
 
-        // Publish event ONLY when task is completed
         if (isStatusChanged && task.getStatus() == Task.TaskStatus.DONE) {
             activityEventPublisher.publishTaskCompleted(updatedTask, currentUser);
         }
@@ -239,7 +247,7 @@ public class TaskServiceImpl implements TaskService {
     public List<Task> getTasksByProject(Long projectId) {
         Project project = projectRepository.findById(projectId)
                 .orElseThrow(() -> new RuntimeException("Project not found"));
-        return taskRepository.findByProject(project);
+        return taskRepository.findByProjectAndProjectIsNotNull(project);
     }
 
     @Override
@@ -250,27 +258,27 @@ public class TaskServiceImpl implements TaskService {
 
         Set<Task> allTasks = new HashSet<>();
 
-        List<Task> assignedTasks = taskRepository.findByAssignedUser(currentUser);
+        List<Task> assignedTasks = taskRepository.findByAssignedUserAndAssignedUserIsNotNull(currentUser);
         allTasks.addAll(assignedTasks);
 
-        List<Project> createdProjects = projectRepository.findByCreatedBy(currentUser);
+        List<Project> createdProjects = projectRepository.findByCreatedByAndCreatedByIsNotNull(currentUser);
         for (Project project : createdProjects) {
-            List<Task> projectTasks = taskRepository.findByProject(project);
+            List<Task> projectTasks = taskRepository.findByProjectAndProjectIsNotNull(project);
             allTasks.addAll(projectTasks);
         }
 
-        List<Team> userTeams = teamRepository.findByMemberId(currentUser.getId());
+        List<Team> userTeams = teamRepository.findByMembers_IdAndMembers_IdIsNotNull(currentUser.getId());
         for (Team team : userTeams) {
-            List<Project> teamProjects = projectRepository.findByTeam(team);
+            List<Project> teamProjects = projectRepository.findByTeamAndTeamIsNotNull(team);
             for (Project project : teamProjects) {
-                List<Task> projectTasks = taskRepository.findByProject(project);
+                List<Task> projectTasks = taskRepository.findByProjectAndProjectIsNotNull(project);
                 allTasks.addAll(projectTasks);
             }
         }
 
-        List<Project> projectsWithAssignedTasks = projectRepository.findByTasksAssignedUser(currentUser);
+        List<Project> projectsWithAssignedTasks = userService.findProjectsWithAssignedTasks(currentUser);
         for (Project project : projectsWithAssignedTasks) {
-            List<Task> projectTasks = taskRepository.findByProject(project);
+            List<Task> projectTasks = taskRepository.findByProjectAndProjectIsNotNull(project);
             allTasks.addAll(projectTasks);
         }
 
@@ -279,6 +287,6 @@ public class TaskServiceImpl implements TaskService {
 
     @Override
     public List<Task> getTasksByAssignedUser(User user) {
-        return taskRepository.findByAssignedUser(user);
+        return taskRepository.findByAssignedUserAndAssignedUserIsNotNull(user);
     }
 }

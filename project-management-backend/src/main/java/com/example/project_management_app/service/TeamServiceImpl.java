@@ -5,6 +5,7 @@ import com.example.project_management_app.entity.User;
 import com.example.project_management_app.repository.TeamRepository;
 import com.example.project_management_app.repository.UserRepository;
 import com.example.project_management_app.util.SecurityUtils;
+
 import org.hibernate.Hibernate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -14,9 +15,16 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.util.List;
 
+/**
+ * Manages persisted teams, membership access, and team photos, initializing
+ * member profile data for returned team views.
+ */
 @Service
 @Transactional
 public class TeamServiceImpl implements TeamService {
+
+    @Autowired
+    private UserService userService;
 
     @Autowired
     private TeamRepository teamRepository;
@@ -52,7 +60,6 @@ public class TeamServiceImpl implements TeamService {
             throw new RuntimeException("You don't have access to this team");
         }
 
-        // Force loading of user data including profile pictures
         if (team.getCreatedBy() != null) {
             team.getCreatedBy().getProfilePictureFileName();
         }
@@ -62,7 +69,6 @@ public class TeamServiceImpl implements TeamService {
             });
         }
 
-        // Set team photo URL using FileStorageService
         if (team.getTeamPhotoFileName() != null) {
             team.setTeamPhotoUrl(fileStorageService.getTeamPhotoUrl(team.getId()));
         }
@@ -75,7 +81,6 @@ public class TeamServiceImpl implements TeamService {
         User currentUser = securityUtils.getCurrentUser();
         if (currentUser.getRole().name().equals("ROLE_ADMIN")) {
             List<Team> teams = teamRepository.findAll();
-            // Force loading of user data
             teams.forEach(team -> {
                 if (team.getCreatedBy() != null) {
                     team.getCreatedBy().getProfilePictureFileName();
@@ -85,7 +90,6 @@ public class TeamServiceImpl implements TeamService {
                         member.getProfilePictureFileName();
                     });
                 }
-                // Set team photo URL using FileStorageService
                 if (team.getTeamPhotoFileName() != null) {
                     team.setTeamPhotoUrl(fileStorageService.getTeamPhotoUrl(team.getId()));
                 }
@@ -98,7 +102,7 @@ public class TeamServiceImpl implements TeamService {
     @Override
     public List<Team> getMyTeams() {
         User currentUser = securityUtils.getCurrentUser();
-        List<Team> teams = teamRepository.findByMemberId(currentUser.getId());
+        List<Team> teams = teamRepository.findByMembers_IdAndMembers_IdIsNotNull(currentUser.getId());
 
         for (Team team : teams) {
             Hibernate.initialize(team.getMembers());
@@ -122,7 +126,7 @@ public class TeamServiceImpl implements TeamService {
             throw new RuntimeException("You don't have permission to view this user's teams");
         }
 
-        List<Team> teams = teamRepository.findByMemberId(userId);
+        List<Team> teams = teamRepository.findByMembers_IdAndMembers_IdIsNotNull(userId);
 
         teams.forEach(team -> {
             if (team.getCreatedBy() != null) {
@@ -133,7 +137,6 @@ public class TeamServiceImpl implements TeamService {
                     member.getProfilePictureFileName();
                 });
             }
-            // Set team photo URL using FileStorageService
             if (team.getTeamPhotoFileName() != null) {
                 team.setTeamPhotoUrl(fileStorageService.getTeamPhotoUrl(team.getId()));
             }
@@ -167,7 +170,6 @@ public class TeamServiceImpl implements TeamService {
             throw new RuntimeException("Only the team creator or admin can delete the team");
         }
 
-        // Delete team photo if exists
         if (team.getTeamPhotoFileName() != null) {
             try {
                 fileStorageService.deleteTeamPhoto(team.getTeamPhotoFileName());
@@ -224,17 +226,14 @@ public class TeamServiceImpl implements TeamService {
 
     @Override
     public List<User> getTeamMembers(Long teamId) {
-        // First verify user has access to this team
         User currentUser = securityUtils.getCurrentUser();
         if (!isUserInTeam(teamId, currentUser.getId()) && !isTeamCreator(teamId, currentUser.getId()) &&
                 !currentUser.getRole().name().equals("ROLE_ADMIN")) {
             throw new RuntimeException("You don't have access to this team");
         }
 
-        // Use the dedicated query that only returns users, not teams
-        List<User> members = teamRepository.findTeamMembers(teamId);
+        List<User> members = userService.getTeamMembers(teamId);
 
-        // Initialize profile picture fields
         members.forEach(member -> {
             member.getProfilePictureFileName();
             member.getProfilePictureUrl();
@@ -246,7 +245,7 @@ public class TeamServiceImpl implements TeamService {
 
     @Override
     public boolean isUserInTeam(Long teamId, Long userId) {
-        return teamRepository.findByMemberId(userId).stream()
+        return teamRepository.findByMembers_IdAndMembers_IdIsNotNull(userId).stream()
                 .anyMatch(team -> team.getId().equals(teamId));
     }
 
@@ -287,14 +286,12 @@ public class TeamServiceImpl implements TeamService {
             }
         }
 
-        // Debug: Log file info before storing
         System.out.println("Original filename: " + file.getOriginalFilename());
         System.out.println("Content type: " + file.getContentType());
         System.out.println("File size: " + file.getSize());
 
         String fileName = fileStorageService.storeTeamPhoto(file, teamId);
 
-        // Debug: Log the generated filename
         System.out.println("Generated filename: " + fileName);
 
         team.setTeamPhotoFileName(fileName);

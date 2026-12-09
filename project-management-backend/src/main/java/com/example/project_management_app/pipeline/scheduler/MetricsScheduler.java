@@ -12,6 +12,9 @@ import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
 
+/**
+ * Schedules the daily metrics batch job and resets the real-time daily counters.
+ */
 @Component
 @EnableScheduling
 public class MetricsScheduler {
@@ -25,7 +28,12 @@ public class MetricsScheduler {
     @Autowired
     private RealTimeMetricsService realTimeMetricsService;
 
-    // Run daily at 1 AM
+    /**
+     * Launches the daily metrics job at 01:00 in the scheduler's time zone, using
+     * a timestamp parameter to identify the run.
+     *
+     * @throws Exception if the batch job cannot be launched
+     */
     @Scheduled(cron = "0 0 1 * * ?")
     public void runDailyMetricsJob() throws Exception {
         JobParameters params = new JobParametersBuilder()
@@ -35,7 +43,9 @@ public class MetricsScheduler {
         jobLauncher.run(dailyMetricsJob, params);
     }
 
-    // Reset daily counters at midnight
+    /**
+     * Resets real-time daily metrics at midnight in the scheduler's time zone.
+     */
     @Scheduled(cron = "0 0 0 * * ?")
     public void resetDailyCounters() {
         realTimeMetricsService.resetDailyMetrics();

@@ -4,6 +4,8 @@
 
 @layer base {
   :root {
+    --app-viewport-height: 100vh;
+    scrollbar-gutter: stable;
     --background: 0 0% 100%;
     --foreground: 222.2 84% 4.9%;
     --card: 0 0% 100%;
@@ -54,8 +56,26 @@
     @apply border-border;
   }
   body {
+    min-width: 0;
     @apply bg-background text-foreground;
     font-feature-settings: "rlig" 1, "calt" 1;
+  }
+}
+
+@supports (height: 100dvh) {
+  :root {
+    --app-viewport-height: 100dvh;
+  }
+}
+
+@layer base {
+  input, select, textarea, fieldset {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  h1, h2, h3, h4, h5, h6, p {
+    overflow-wrap: anywhere;
   }
 }
 

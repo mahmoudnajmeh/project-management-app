@@ -1,23 +1,35 @@
 package com.example.project_management_app.controller;
 
 import org.springframework.messaging.handler.annotation.MessageMapping;
-import org.springframework.messaging.handler.annotation.Payload;
+import com.example.project_management_app.dto.PresenceMessage;
+import com.example.project_management_app.service.PresenceService;
+import org.springframework.messaging.simp.annotation.SendToUser;
 import org.springframework.stereotype.Controller;
 
-import java.util.Map;
+import java.security.Principal;
 
 @Controller
 public class WebSocketController {
 
+    private final PresenceService presenceService;
+
+    public WebSocketController(PresenceService presenceService) {
+        this.presenceService = presenceService;
+    }
+
     @MessageMapping("/heartbeat")
-    public void handleHeartbeat(@Payload Map<String, Object> heartbeat) {
-        // Just acknowledge heartbeat - no response needed
-        System.out.println("Heartbeat received from user: " + heartbeat.get("userId"));
+    public void handleHeartbeat(Principal principal) {
+        presenceService.activity(principal);
     }
 
     @MessageMapping("/ping")
-    public void handlePing(@Payload Map<String, Object> ping) {
-        // Just acknowledge ping
-        System.out.println("Ping received from user: " + ping.get("userId"));
+    public void handlePing(Principal principal) {
+        presenceService.activity(principal);
+    }
+
+    @MessageMapping("/presence.snapshot")
+    @SendToUser(value = "/queue/presence", broadcast = false)
+    public PresenceMessage snapshot(Principal principal) {
+        return presenceService.snapshot(principal);
     }
 }

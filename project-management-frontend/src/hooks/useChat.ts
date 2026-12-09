@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import SockJS from 'sockjs-client';
 import { Client, IMessage } from '@stomp/stompjs';
 import { useAuth } from './useAuth';
-import { useToast } from './useToast';
+import { connectPresence, disconnectPresence } from '../api/presence';
 import { chatApi } from '../api/chat';
 
 interface ChatMessage {
@@ -29,13 +29,14 @@ interface UseChatProps {
 const isDevelopment = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
 
 let globalStompClient: Client | null = null;
-let globalConnectionAttempts = 0;
+const globalConsumers = new Set<() => void>();
 let globalIsConnected = false;
 const globalSubscriptions = new Set<string>();
+let connectionTimeout: ReturnType<typeof setTimeout> | null = null;
 
 export const useChat = ({ receiverId, onMessageReceived, onNotification }: UseChatProps = {}) => {
   const { user } = useAuth();
-  const { error } = useToast();
+  const userId = user?.id;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isConnected, setIsConnected] = useState(globalIsConnected);
   const [typingUsers, setTypingUsers] = useState<Set<number>>(new Set());
@@ -45,9 +46,8 @@ export const useChat = ({ receiverId, onMessageReceived, onNotification }: UseCh
   const hasLoadedInitialMessages = useRef(false);
   const maxReconnectAttempts = 10;
   const mounted = useRef(true);
-  const heartbeatInterval = useRef<ReturnType<typeof setInterval> | null>(null);
-  const connectionTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const subscriptionsRef = useRef<Set<string>>(new Set());
+  const connectRef = useRef<() => void>(() => {});
 
   const loadExistingMessages = useCallback(async () => {
     if (!user || !receiverId || hasLoadedInitialMessages.current) return;
@@ -82,33 +82,12 @@ export const useChat = ({ receiverId, onMessageReceived, onNotification }: UseCh
     }
   }, [receiverId, loadExistingMessages]);
 
-  const startHeartbeat = useCallback(() => {
-    if (heartbeatInterval.current) {
-      clearInterval(heartbeatInterval.current);
-    }
-    
-    heartbeatInterval.current = setInterval(() => {
-      if (stompClient.current?.connected && user) {
-        stompClient.current.publish({
-          destination: '/app/heartbeat',
-          body: JSON.stringify({ 
-            userId: user.id, 
-            timestamp: new Date().toISOString() 
-          })
-        });
-        if (isDevelopment) {
-          console.log('Heartbeat sent');
-        }
-      }
-    }, 25000);
-  }, [user]);
-
   const disconnect = useCallback(() => {
     subscriptionsRef.current.clear();
   }, []);
 
   const connect = useCallback(() => {
-    if (!user || !user.id) {
+    if (!mounted.current || !user || !user.id || !localStorage.getItem('token')) {
       return;
     }
 
@@ -168,6 +147,11 @@ export const useChat = ({ receiverId, onMessageReceived, onNotification }: UseCh
       return;
     }
 
+    if (globalStompClient?.active) {
+      stompClient.current = globalStompClient;
+      return;
+    }
+
     if (isConnecting.current) {
       return;
     }
@@ -187,6 +171,14 @@ export const useChat = ({ receiverId, onMessageReceived, onNotification }: UseCh
     const client = new Client({
       webSocketFactory: () => new SockJS('http://localhost:8080/ws'),
       reconnectDelay: 5000,
+      beforeConnect: () => {
+        const currentToken = localStorage.getItem('token');
+        if (!currentToken || globalConsumers.size === 0) {
+          void client.deactivate();
+          return;
+        }
+        client.connectHeaders = { Authorization: `Bearer ${currentToken}` };
+      },
       heartbeatIncoming: 10000,
       heartbeatOutgoing: 10000,
       connectHeaders: {
@@ -198,7 +190,10 @@ export const useChat = ({ receiverId, onMessageReceived, onNotification }: UseCh
         }
       },
       onConnect: () => {
-        if (!mounted.current) return;
+        if (globalStompClient !== client || globalConsumers.size === 0 || !localStorage.getItem('token')) {
+          void client.deactivate();
+          return;
+        }
         
         if (isDevelopment) {
           console.log('✅ WebSocket Connected successfully at', new Date().toLocaleTimeString());
@@ -211,12 +206,12 @@ export const useChat = ({ receiverId, onMessageReceived, onNotification }: UseCh
         reconnectAttempts.current = 0;
         isConnecting.current = false;
         
-        startHeartbeat();
+        connectPresence(client);
 
-        if (connectionTimeout.current) {
-          clearTimeout(connectionTimeout.current);
+        if (connectionTimeout) {
+          clearTimeout(connectionTimeout);
         }
-        connectionTimeout.current = setTimeout(() => {
+        connectionTimeout = setTimeout(() => {
           if (stompClient.current?.connected) {
             if (isDevelopment) {
               console.log('Connection timeout - sending ping');
@@ -236,9 +231,9 @@ export const useChat = ({ receiverId, onMessageReceived, onNotification }: UseCh
           if (!mounted.current) return;
           
           try {
-            if (connectionTimeout.current) {
-              clearTimeout(connectionTimeout.current);
-              connectionTimeout.current = setTimeout(() => {
+            if (connectionTimeout) {
+              clearTimeout(connectionTimeout);
+              connectionTimeout = setTimeout(() => {
                 if (stompClient.current?.connected) {
                   stompClient.current.publish({
                     destination: '/app/ping',
@@ -275,6 +270,9 @@ export const useChat = ({ receiverId, onMessageReceived, onNotification }: UseCh
         });
 
         if (receiverId) {
+          globalSubscriptions.add(`messages-${receiverId}`);
+          globalSubscriptions.add(`typing-${receiverId}`);
+          globalSubscriptions.add(`read-${receiverId}`);
           if (isDevelopment) {
             console.log(`📝 Subscribing to messages for receiver ${receiverId}`);
           }
@@ -327,6 +325,7 @@ export const useChat = ({ receiverId, onMessageReceived, onNotification }: UseCh
             timestamp: new Date().toISOString() 
           })
         });
+        for (const consumer of globalConsumers) consumer();
       },
       onStompError: (frame) => {
         if (!mounted.current) return;
@@ -352,8 +351,18 @@ export const useChat = ({ receiverId, onMessageReceived, onNotification }: UseCh
         globalIsConnected = false;
         isConnecting.current = false;
       },
+      onWebSocketClose: () => {
+        disconnectPresence(client);
+        if (globalStompClient !== client) return;
+        globalIsConnected = false;
+        globalSubscriptions.clear();
+        if (connectionTimeout) clearTimeout(connectionTimeout);
+        connectionTimeout = null;
+        if (mounted.current) setIsConnected(false);
+      },
       onDisconnect: () => {
-        if (!mounted.current) return;
+        disconnectPresence(client);
+        if (!mounted.current || globalStompClient !== client) return;
         
         if (isDevelopment) {
           console.log('🔌 WebSocket Disconnected at', new Date().toLocaleTimeString());
@@ -362,10 +371,6 @@ export const useChat = ({ receiverId, onMessageReceived, onNotification }: UseCh
         setIsConnected(false);
         globalIsConnected = false;
         isConnecting.current = false;
-        
-        if (heartbeatInterval.current) {
-          clearInterval(heartbeatInterval.current);
-        }
         
         if (user && reconnectAttempts.current < maxReconnectAttempts) {
           reconnectAttempts.current += 1;
@@ -380,7 +385,11 @@ export const useChat = ({ receiverId, onMessageReceived, onNotification }: UseCh
     globalStompClient = client;
     stompClient.current = client;
     client.activate();
-  }, [user, receiverId, onNotification, startHeartbeat]);
+  }, [user, receiverId, onNotification]);
+
+  useEffect(() => {
+    connectRef.current = connect;
+  }, [connect]);
 
   const sendMessage = useCallback(async (message: Omit<ChatMessage, 'timestamp'>) => {
     if (!stompClient.current?.connected || !user) {
@@ -500,29 +509,45 @@ export const useChat = ({ receiverId, onMessageReceived, onNotification }: UseCh
   useEffect(() => {
     mounted.current = true;
     
-    if (user && user.id) {
+    if (userId && localStorage.getItem('token')) {
+      const consumer = () => connectRef.current();
+      globalConsumers.add(consumer);
       const timer = setTimeout(() => {
         if (mounted.current) {
-          connect();
+          connectRef.current();
         }
       }, 100);
       
       return () => {
         clearTimeout(timer);
         mounted.current = false;
+        isConnecting.current = false;
+        globalConsumers.delete(consumer);
+        queueMicrotask(() => {
+          if (globalConsumers.size === 0) {
+            if (connectionTimeout) clearTimeout(connectionTimeout);
+            connectionTimeout = null;
+            const client = globalStompClient;
+            globalStompClient = null;
+            globalIsConnected = false;
+            globalSubscriptions.clear();
+            disconnectPresence();
+            void client?.deactivate();
+          }
+        });
       };
     }
     
     return () => {
       mounted.current = false;
     };
-  }, [user]); 
+  }, [userId]);
 
   useEffect(() => {
-    if (user && user.id && receiverId && stompClient.current?.connected) {
-      connect();
+    if (userId && receiverId && stompClient.current?.connected) {
+      connectRef.current();
     }
-  }, [receiverId]);
+  }, [receiverId, userId]);
 
   return {
     messages,

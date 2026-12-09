@@ -1,98 +1,191 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { Bot, Send, X, Loader2 } from 'lucide-react';
+import { usePersistentState } from '../../hooks/usePersistentState';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { Bot, Send, Loader2 } from 'lucide-react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import api from '../../api/api';
 import Button from '../common/Button';
 import Modal from '../common/Modal';
 import { useToast } from '../../hooks/useToast';
 
-interface ConversationEntry {
-  id: number;
-  question: string;
-  answer: string;
-  timestamp: Date;
+interface ChatMessage {
+  role: 'USER' | 'ASSISTANT';
+  content: string;
+  createdAt?: string;
+}
+
+interface Conversation {
+  id: string | number;
+  title: string;
+  createdAt: string;
+  messages: ChatMessage[];
 }
 
 const AIAssistant: React.FC = () => {
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = usePersistentState('ai.open', false);
   const [question, setQuestion] = useState('');
-  const [conversations, setConversations] = useState<ConversationEntry[]>([]);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [activeConversation, setActiveConversation] = useState<Conversation | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [pendingMessages, setPendingMessages] = useState<ChatMessage[]>([]);
+  const [historyStatus, setHistoryStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [isLoading, setIsLoading] = useState(false);
+  const busyRef = useRef(false);
   const { error, success } = useToast();
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Load saved conversations from localStorage on mount
-  useEffect(() => {
-    const saved = localStorage.getItem('ai_conversations');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        // Convert timestamp strings back to Date objects
-        const withDates = parsed.map((conv: any) => ({
-          ...conv,
-          timestamp: new Date(conv.timestamp)
-        }));
-        setConversations(withDates);
-      } catch (e) {
-        console.error('Failed to load saved conversations:', e);
-      }
-    }
-  }, []);
-
-  // Save conversations to localStorage whenever they change
-  useEffect(() => {
-    localStorage.setItem('ai_conversations', JSON.stringify(conversations));
-  }, [conversations]);
-
-  // Auto-scroll to bottom when new message arrives
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [conversations]);
+  }, [messages, isOpen]);
+
+  const loadHistory = useCallback(async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setHistoryStatus('loading');
+    try {
+      const { data } = await api.get<Conversation[]>('/ai/conversations');
+      const sorted = [...data].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+      const latest = sorted[0];
+      const restored = latest
+        ? (await api.get<Conversation>(`/ai/conversations/${latest.id}`)).data
+        : null;
+      setConversations(sorted);
+      setActiveConversation(restored);
+      setMessages(restored?.messages ?? []);
+      setHistoryStatus('ready');
+    } catch (err) {
+      console.error('Failed to load AI history:', err);
+      setHistoryStatus('error');
+      error('Failed to load conversation history');
+    } finally {
+      busyRef.current = false;
+    }
+  }, [error]);
+
+  useEffect(() => {
+    if (isOpen && historyStatus === 'idle') void loadHistory();
+  }, [isOpen, historyStatus, loadHistory]);
+
+  const saveMessages = async (newMessages: ChatMessage[]) => {
+    const payload = newMessages.map(({ role, content }) => ({ role, content }));
+    const { data } = activeConversation
+      ? await api.post<Conversation>(`/ai/conversations/${activeConversation.id}/messages`, { messages: payload })
+      : await api.post<Conversation>('/ai/conversations', {
+          title: newMessages[0].content.slice(0, 100),
+          messages: payload,
+        });
+    setActiveConversation(data);
+    setConversations(prev => [data, ...prev.filter(conv => conv.id !== data.id)]);
+    setPendingMessages([]);
+  };
+
+  const retrySave = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setIsLoading(true);
+    try {
+      await saveMessages(pendingMessages);
+      success('Conversation saved');
+    } catch (err) {
+      console.error('Failed to save AI history:', err);
+      error('Failed to save conversation. Please retry.');
+    } finally {
+      busyRef.current = false;
+      setIsLoading(false);
+    }
+  };
+
+  const selectConversation = async (id: string) => {
+    if (busyRef.current || pendingMessages.length > 0) return;
+    if (!id) {
+      setActiveConversation(null);
+      setMessages([]);
+      return;
+    }
+    busyRef.current = true;
+    setIsLoading(true);
+    try {
+      const { data } = await api.get<Conversation>(`/ai/conversations/${encodeURIComponent(id)}`);
+      setActiveConversation(data);
+      setMessages(data.messages);
+    } catch (err) {
+      console.error('Failed to retrieve AI conversation:', err);
+      error('Failed to load conversation');
+    } finally {
+      busyRef.current = false;
+      setIsLoading(false);
+    }
+  };
 
   const handleAsk = async () => {
+    if (busyRef.current || historyStatus !== 'ready' || pendingMessages.length > 0) return;
     if (!question.trim()) {
       error('Please enter a question');
       return;
     }
 
+    busyRef.current = true;
     setIsLoading(true);
     const currentQuestion = question;
     setQuestion('');
 
     try {
       const response = await api.post('/ai/ask', { question: currentQuestion });
-      const newConversation: ConversationEntry = {
-        id: Date.now(),
-        question: currentQuestion,
-        answer: response.data.answer,
-        timestamp: new Date()
-      };
-      setConversations(prev => [...prev, newConversation]);
+      const createdAt = new Date().toISOString();
+      const newMessages: ChatMessage[] = [
+        { role: 'USER', content: currentQuestion, createdAt },
+        { role: 'ASSISTANT', content: response.data.answer, createdAt },
+      ];
+      setMessages(prev => [...prev, ...newMessages]);
+      setPendingMessages(newMessages);
       success('Got response from AI assistant!');
+      try {
+        await saveMessages(newMessages);
+      } catch (err) {
+        console.error('Failed to save AI history:', err);
+        error('AI response received, but history could not be saved. Please retry saving.');
+      }
     } catch (err) {
       console.error('AI error:', err);
       error('Failed to get AI response');
       setQuestion(currentQuestion);
     } finally {
+      busyRef.current = false;
       setIsLoading(false);
     }
   };
 
-  const clearHistory = () => {
-    setConversations([]);
-    localStorage.removeItem('ai_conversations');
-    success('Conversation history cleared');
-  };
-
-  const formatTime = (timestamp: Date) => {
-    return timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const deleteHistory = async (currentOnly = false) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setIsLoading(true);
+    try {
+      await api.delete(currentOnly && activeConversation
+        ? `/ai/conversations/${activeConversation.id}`
+        : '/ai/conversations');
+      setConversations(prev => currentOnly ? prev.filter(conv => conv.id !== activeConversation?.id) : []);
+      setActiveConversation(null);
+      setMessages([]);
+      setPendingMessages([]);
+      success(currentOnly ? 'Conversation deleted' : 'Conversation history cleared');
+    } catch (err) {
+      console.error('Failed to delete AI history:', err);
+      error('Failed to delete conversation history');
+    } finally {
+      busyRef.current = false;
+      setIsLoading(false);
+    }
   };
 
   return (
     <>
       {/* Floating button */}
       <button
-        onClick={() => setIsOpen(true)}
-        className="fixed bottom-6 right-6 z-[100] p-4 bg-primary-600 text-white rounded-full shadow-lg hover:bg-primary-700 transition-all duration-200"
+        onClick={() => {
+          setIsOpen(true);
+          if (historyStatus === 'idle' || historyStatus === 'error') void loadHistory();
+        }}
+        className="fixed bottom-6 right-6 z-40 p-4 bg-primary-600 text-white rounded-full shadow-lg hover:bg-primary-700 transition-all duration-200"
       >
         <Bot className="h-6 w-6" />
       </button>
@@ -103,56 +196,82 @@ const AIAssistant: React.FC = () => {
         title="AI Assistant"
         size="lg"
       >
-        <div className="space-y-4 h-[600px] flex flex-col">
+        <div className="space-y-4 h-[min(600px,calc(var(--app-viewport-height)-9rem))] min-h-[420px] flex flex-col">
           <div className="bg-blue-50 dark:bg-blue-900/20 p-4 rounded-lg flex-shrink-0">
             <p className="text-sm text-blue-700 dark:text-blue-300">
               🤖 Ask me anything about your tasks, projects, or team. I can help you find information, suggest priorities, and more!
             </p>
           </div>
 
-          {/* Conversation History */}
-          <div className="flex-1 overflow-y-auto space-y-4 min-h-0">
-            {conversations.length === 0 ? (
+          <div className="flex items-center gap-2">
+            <select
+              aria-label="Conversation history"
+              value={activeConversation?.id ?? ''}
+              disabled={isLoading || historyStatus !== 'ready' || pendingMessages.length > 0}
+              onChange={e => void selectConversation(e.target.value)}
+              className="min-w-0 flex-1 rounded-lg border border-gray-300 p-2 text-sm dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+            >
+              <option value="">New conversation</option>
+              {conversations.map(conv => <option key={conv.id} value={conv.id}>{conv.title}</option>)}
+            </select>
+            <Button variant="ghost" size="sm" disabled={isLoading || historyStatus !== 'ready' || pendingMessages.length > 0} onClick={() => void selectConversation('')}>
+              New chat
+            </Button>
+            {activeConversation && (
+              <Button variant="ghost" size="sm" disabled={isLoading || pendingMessages.length > 0} onClick={() => void deleteHistory(true)}>
+                Delete
+              </Button>
+            )}
+          </div>
+          {historyStatus === 'loading' && <p role="status" className="text-sm text-gray-500">Loading history...</p>}
+          {historyStatus === 'error' && (
+            <Button variant="ghost" size="sm" onClick={() => void loadHistory()}>Retry loading history</Button>
+          )}
+          {pendingMessages.length > 0 && !isLoading && (
+            <div role="alert" className="flex items-center gap-2 text-sm text-red-600 dark:text-red-400">
+              <span>These messages have not been saved.</span>
+              <Button variant="ghost" size="sm" onClick={() => void retrySave()}>Retry save</Button>
+            </div>
+          )}
+          <div role="log" aria-label="AI conversation" className="flex-1 overflow-y-auto space-y-4 min-h-0">
+            {messages.length === 0 ? (
               <div className="text-center py-8 text-gray-500 dark:text-gray-400">
                 <Bot className="h-12 w-12 mx-auto mb-2 opacity-50" />
                 <p>No conversations yet. Ask me something!</p>
               </div>
             ) : (
-              conversations.map((conv) => (
-                <div key={conv.id} className="space-y-2">
-                  <div className="bg-gray-100 dark:bg-gray-800 rounded-lg p-3">
-                    <div className="flex items-start space-x-2">
-                      <div className="flex-shrink-0">
+              messages.map((message, index) => (
+                <div key={index} className={message.role === 'USER'
+                  ? 'bg-gray-100 dark:bg-gray-800 rounded-lg p-3'
+                  : 'bg-blue-50 dark:bg-blue-900/20 rounded-lg p-3 ml-4'}>
+                  <div className="flex items-start space-x-2">
+                    <div className="flex-shrink-0">
+                      {message.role === 'USER' ? (
                         <div className="h-6 w-6 rounded-full bg-primary-500 flex items-center justify-center">
                           <span className="text-xs text-white">You</span>
                         </div>
-                      </div>
-                      <div className="flex-1">
-                        <div className="flex items-center justify-between">
-                          <p className="text-xs text-gray-500 dark:text-gray-400">
-                            {formatTime(conv.timestamp)}
-                          </p>
-                        </div>
-                        <p className="text-sm text-gray-900 dark:text-white mt-1">
-                          {conv.question}
-                        </p>
-                      </div>
+                      ) : <Bot className="h-5 w-5 text-primary-600" />}
                     </div>
-                  </div>
-                  
-                  <div className="bg-blue-50 dark:bg-blue-900/20 rounded-lg p-3 ml-4">
-                    <div className="flex items-start space-x-2">
-                      <div className="flex-shrink-0">
-                        <Bot className="h-5 w-5 text-primary-600" />
-                      </div>
-                      <div className="flex-1">
-                        <p className="text-xs text-gray-500 dark:text-gray-400">
-                          AI Assistant
-                        </p>
-                        <p className="text-sm text-gray-700 dark:text-gray-300 mt-1 whitespace-pre-wrap">
-                          {conv.answer}
-                        </p>
-                      </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                        {message.role === 'USER' ? 'You' : 'AI Assistant'}
+                        {message.role === 'USER' && (message.createdAt || activeConversation?.createdAt) && (
+                          <span className="ml-2">
+                            {new Date(message.createdAt ?? activeConversation!.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          </span>
+                        )}
+                      </p>
+                      {message.role === 'USER' ? (
+                        <p className="text-sm text-gray-900 dark:text-white mt-1 whitespace-pre-wrap break-words">{message.content}</p>
+                      ) : (
+                        <div className="text-sm text-gray-700 dark:text-gray-300 mt-1 break-words [&_p]:my-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-1 [&_h1]:text-xl [&_h2]:text-lg [&_h3]:text-base [&_h1]:font-bold [&_h2]:font-bold [&_h3]:font-bold [&_blockquote]:border-l-4 [&_blockquote]:pl-3 [&_pre]:overflow-x-auto [&_pre]:rounded [&_pre]:bg-gray-100 [&_pre]:p-3 dark:[&_pre]:bg-gray-800 [&_code]:font-mono [&_a]:text-primary-600 [&_a]:underline [&_th]:border [&_th]:border-gray-400 [&_th]:p-2 [&_td]:border [&_td]:border-gray-400 [&_td]:p-2 [&_hr]:my-3">
+                          <ReactMarkdown remarkPlugins={[remarkGfm]} components={{
+                            table: ({ children }) => <div className="overflow-x-auto"><table className="my-2 w-full border-collapse">{children}</table></div>,
+                          }}>
+                            {message.content}
+                          </ReactMarkdown>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -181,7 +300,7 @@ const AIAssistant: React.FC = () => {
                 onChange={(e) => setQuestion(e.target.value)}
                 placeholder="Ask a question..."
                 rows={2}
-                className="flex-1 px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent dark:bg-gray-800 dark:text-white resize-none"
+                className="min-w-0 flex-1 px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent dark:bg-gray-800 dark:text-white resize-none"
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
@@ -191,7 +310,7 @@ const AIAssistant: React.FC = () => {
               />
               <Button
                 onClick={handleAsk}
-                disabled={isLoading || !question.trim()}
+                disabled={isLoading || historyStatus !== 'ready' || pendingMessages.length > 0 || !question.trim()}
                 className="self-end"
               >
                 {isLoading ? (
@@ -201,11 +320,12 @@ const AIAssistant: React.FC = () => {
                 )}
               </Button>
             </div>
-            {conversations.length > 0 && (
+            {(conversations.length > 0 || messages.length > 0) && (
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={clearHistory}
+                onClick={() => void deleteHistory()}
+                disabled={isLoading || historyStatus !== 'ready'}
                 className="text-xs text-gray-500 hover:text-red-500"
               >
                 Clear History

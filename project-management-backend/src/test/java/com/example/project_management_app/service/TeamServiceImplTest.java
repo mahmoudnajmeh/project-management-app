@@ -34,6 +34,9 @@ class TeamServiceImplTest {
     @Mock
     private SecurityUtils security;
 
+    @Mock
+    private UserService userService;
+
     @InjectMocks
     private TeamServiceImpl teamService;
 
@@ -102,7 +105,7 @@ class TeamServiceImplTest {
     void getById_Works() {
         when(teamRepo.findById(1L)).thenReturn(Optional.of(team1));
         when(security.getCurrentUser()).thenReturn(me);
-        when(teamRepo.findByMemberId(me.getId())).thenReturn(teams);
+        when(teamRepo.findByMembers_IdAndMembers_IdIsNotNull(me.getId())).thenReturn(teams);
 
         Team found = teamService.getTeamById(1L);
 
@@ -127,7 +130,7 @@ class TeamServiceImplTest {
     void getById_NoAccess_Throws() {
         when(teamRepo.findById(1L)).thenReturn(Optional.of(team1));
         when(security.getCurrentUser()).thenReturn(other);
-        when(teamRepo.findByMemberId(other.getId())).thenReturn(List.of());
+        when(teamRepo.findByMembers_IdAndMembers_IdIsNotNull(other.getId())).thenReturn(List.of());
 
         RuntimeException ex = assertThrows(RuntimeException.class,
                 () -> teamService.getTeamById(1L));
@@ -144,56 +147,56 @@ class TeamServiceImplTest {
 
         assertEquals(2, result.size());
         verify(teamRepo, times(1)).findAll();
-        verify(teamRepo, never()).findByMemberId(anyLong());
+        verify(teamRepo, never()).findByMembers_IdAndMembers_IdIsNotNull(anyLong());
     }
 
     @Test
     void getAll_AsUser_ReturnsMine() {
         when(security.getCurrentUser()).thenReturn(me);
-        when(teamRepo.findByMemberId(me.getId())).thenReturn(teams);
+        when(teamRepo.findByMembers_IdAndMembers_IdIsNotNull(me.getId())).thenReturn(teams);
 
         List<Team> result = teamService.getAllTeams();
 
         assertEquals(2, result.size());
         verify(teamRepo, never()).findAll();
-        verify(teamRepo, times(1)).findByMemberId(me.getId());
+        verify(teamRepo, times(1)).findByMembers_IdAndMembers_IdIsNotNull(me.getId());
     }
 
     @Test
     void getMine_Works() {
         when(security.getCurrentUser()).thenReturn(me);
-        when(teamRepo.findByMemberId(me.getId())).thenReturn(teams);
+        when(teamRepo.findByMembers_IdAndMembers_IdIsNotNull(me.getId())).thenReturn(teams);
 
         List<Team> result = teamService.getMyTeams();
 
         assertEquals(2, result.size());
         assertTrue(result.contains(team1));
         assertTrue(result.contains(team2));
-        verify(teamRepo, times(1)).findByMemberId(me.getId());
+        verify(teamRepo, times(1)).findByMembers_IdAndMembers_IdIsNotNull(me.getId());
     }
 
     @Test
     void getByUser_AsAdmin_Works() {
         when(security.getCurrentUser()).thenReturn(admin);
         when(userRepo.findById(1L)).thenReturn(Optional.of(me));
-        when(teamRepo.findByMemberId(1L)).thenReturn(teams);
+        when(teamRepo.findByMembers_IdAndMembers_IdIsNotNull(1L)).thenReturn(teams);
 
         List<Team> result = teamService.getTeamsByUser(1L);
 
         assertEquals(2, result.size());
-        verify(teamRepo, times(1)).findByMemberId(1L);
+        verify(teamRepo, times(1)).findByMembers_IdAndMembers_IdIsNotNull(1L);
     }
 
     @Test
     void getByUser_AsSelf_Works() {
         when(security.getCurrentUser()).thenReturn(me);
         when(userRepo.findById(1L)).thenReturn(Optional.of(me));
-        when(teamRepo.findByMemberId(1L)).thenReturn(teams);
+        when(teamRepo.findByMembers_IdAndMembers_IdIsNotNull(1L)).thenReturn(teams);
 
         List<Team> result = teamService.getTeamsByUser(1L);
 
         assertEquals(2, result.size());
-        verify(teamRepo, times(1)).findByMemberId(1L);
+        verify(teamRepo, times(1)).findByMembers_IdAndMembers_IdIsNotNull(1L);
     }
 
     @Test
@@ -205,7 +208,7 @@ class TeamServiceImplTest {
                 () -> teamService.getTeamsByUser(2L));
 
         assertEquals("You don't have permission to view this user's teams", ex.getMessage());
-        verify(teamRepo, never()).findByMemberId(anyLong());
+        verify(teamRepo, never()).findByMembers_IdAndMembers_IdIsNotNull(anyLong());
     }
 
     @Test
@@ -223,7 +226,7 @@ class TeamServiceImplTest {
     void update_Works() {
         when(teamRepo.findById(1L)).thenReturn(Optional.of(team1));
         when(security.getCurrentUser()).thenReturn(me);
-        when(teamRepo.findByMemberId(me.getId())).thenReturn(teams);
+        when(teamRepo.findByMembers_IdAndMembers_IdIsNotNull(me.getId())).thenReturn(teams);
         when(teamRepo.save(any(Team.class))).thenReturn(team1);
 
         Team updated = teamService.updateTeam(1L, "New Name", "New Desc");
@@ -237,7 +240,7 @@ class TeamServiceImplTest {
     void update_NotCreator_Throws() {
         when(teamRepo.findById(1L)).thenReturn(Optional.of(team1));
         when(security.getCurrentUser()).thenReturn(other);
-        when(teamRepo.findByMemberId(other.getId())).thenReturn(List.of());
+        when(teamRepo.findByMembers_IdAndMembers_IdIsNotNull(other.getId())).thenReturn(List.of());
 
         RuntimeException ex = assertThrows(RuntimeException.class,
                 () -> teamService.updateTeam(1L, "New Name", "New Desc"));
@@ -250,7 +253,7 @@ class TeamServiceImplTest {
     void delete_AsCreator_Works() {
         when(teamRepo.findById(1L)).thenReturn(Optional.of(team1));
         when(security.getCurrentUser()).thenReturn(me);
-        when(teamRepo.findByMemberId(me.getId())).thenReturn(teams);
+        when(teamRepo.findByMembers_IdAndMembers_IdIsNotNull(me.getId())).thenReturn(teams);
         doNothing().when(teamRepo).delete(team1);
 
         teamService.deleteTeam(1L);
@@ -262,7 +265,7 @@ class TeamServiceImplTest {
     void delete_NotCreator_Throws() {
         when(teamRepo.findById(1L)).thenReturn(Optional.of(team1));
         when(security.getCurrentUser()).thenReturn(other);
-        when(teamRepo.findByMemberId(other.getId())).thenReturn(List.of());
+        when(teamRepo.findByMembers_IdAndMembers_IdIsNotNull(other.getId())).thenReturn(List.of());
 
         RuntimeException ex = assertThrows(RuntimeException.class,
                 () -> teamService.deleteTeam(1L));
@@ -279,7 +282,7 @@ class TeamServiceImplTest {
 
         when(teamRepo.findById(1L)).thenReturn(Optional.of(team1));
         when(security.getCurrentUser()).thenReturn(me);
-        when(teamRepo.findByMemberId(me.getId())).thenReturn(teams);
+        when(teamRepo.findByMembers_IdAndMembers_IdIsNotNull(me.getId())).thenReturn(teams);
         when(userRepo.findById(4L)).thenReturn(Optional.of(newUser));
         when(teamRepo.save(any(Team.class))).thenReturn(team1);
 
@@ -293,7 +296,7 @@ class TeamServiceImplTest {
     void addMember_NotCreator_Throws() {
         when(teamRepo.findById(1L)).thenReturn(Optional.of(team1));
         when(security.getCurrentUser()).thenReturn(other);
-        when(teamRepo.findByMemberId(other.getId())).thenReturn(List.of());
+        when(teamRepo.findByMembers_IdAndMembers_IdIsNotNull(other.getId())).thenReturn(List.of());
 
         RuntimeException ex = assertThrows(RuntimeException.class,
                 () -> teamService.addMemberToTeam(1L, 3L));
@@ -306,7 +309,7 @@ class TeamServiceImplTest {
     void addMember_UserNotFound_Throws() {
         when(teamRepo.findById(1L)).thenReturn(Optional.of(team1));
         when(security.getCurrentUser()).thenReturn(me);
-        when(teamRepo.findByMemberId(me.getId())).thenReturn(teams);
+        when(teamRepo.findByMembers_IdAndMembers_IdIsNotNull(me.getId())).thenReturn(teams);
         when(userRepo.findById(99L)).thenReturn(Optional.empty());
 
         RuntimeException ex = assertThrows(RuntimeException.class,
@@ -317,10 +320,9 @@ class TeamServiceImplTest {
 
     @Test
     void addMember_AlreadyMember_Succeeds() {
-        // The service might not check for duplicates, so it succeeds
         when(teamRepo.findById(1L)).thenReturn(Optional.of(team1));
         when(security.getCurrentUser()).thenReturn(me);
-        when(teamRepo.findByMemberId(me.getId())).thenReturn(teams);
+        when(teamRepo.findByMembers_IdAndMembers_IdIsNotNull(me.getId())).thenReturn(teams);
         when(userRepo.findById(2L)).thenReturn(Optional.of(other));
         when(teamRepo.save(any(Team.class))).thenReturn(team1);
 
@@ -334,7 +336,7 @@ class TeamServiceImplTest {
     void removeMember_Works() {
         when(teamRepo.findById(1L)).thenReturn(Optional.of(team1));
         when(security.getCurrentUser()).thenReturn(me);
-        when(teamRepo.findByMemberId(me.getId())).thenReturn(teams);
+        when(teamRepo.findByMembers_IdAndMembers_IdIsNotNull(me.getId())).thenReturn(teams);
         when(userRepo.findById(2L)).thenReturn(Optional.of(other));
         when(teamRepo.save(any(Team.class))).thenReturn(team1);
 
@@ -348,7 +350,7 @@ class TeamServiceImplTest {
     void removeMember_NotCreator_Throws() {
         when(teamRepo.findById(1L)).thenReturn(Optional.of(team1));
         when(security.getCurrentUser()).thenReturn(other);
-        when(teamRepo.findByMemberId(other.getId())).thenReturn(List.of());
+        when(teamRepo.findByMembers_IdAndMembers_IdIsNotNull(other.getId())).thenReturn(List.of());
 
         RuntimeException ex = assertThrows(RuntimeException.class,
                 () -> teamService.removeMemberFromTeam(1L, 2L));
@@ -361,7 +363,7 @@ class TeamServiceImplTest {
     void removeMember_CannotRemoveCreator_Throws() {
         when(teamRepo.findById(1L)).thenReturn(Optional.of(team1));
         when(security.getCurrentUser()).thenReturn(me);
-        when(teamRepo.findByMemberId(me.getId())).thenReturn(teams);
+        when(teamRepo.findByMembers_IdAndMembers_IdIsNotNull(me.getId())).thenReturn(teams);
 
         RuntimeException ex = assertThrows(RuntimeException.class,
                 () -> teamService.removeMemberFromTeam(1L, 1L));
@@ -374,7 +376,7 @@ class TeamServiceImplTest {
     void removeMember_UserNotFound_Throws() {
         when(teamRepo.findById(1L)).thenReturn(Optional.of(team1));
         when(security.getCurrentUser()).thenReturn(me);
-        when(teamRepo.findByMemberId(me.getId())).thenReturn(teams);
+        when(teamRepo.findByMembers_IdAndMembers_IdIsNotNull(me.getId())).thenReturn(teams);
         when(userRepo.findById(99L)).thenReturn(Optional.empty());
 
         RuntimeException ex = assertThrows(RuntimeException.class,
@@ -390,7 +392,7 @@ class TeamServiceImplTest {
 
         when(teamRepo.findById(1L)).thenReturn(Optional.of(team1));
         when(security.getCurrentUser()).thenReturn(me);
-        when(teamRepo.findByMemberId(me.getId())).thenReturn(teams);
+        when(teamRepo.findByMembers_IdAndMembers_IdIsNotNull(me.getId())).thenReturn(teams);
         when(userRepo.findById(4L)).thenReturn(Optional.of(notMember));
 
         RuntimeException ex = assertThrows(RuntimeException.class,
@@ -406,19 +408,19 @@ class TeamServiceImplTest {
 
         List<User> members = Arrays.asList(me, other);
 
-        when(teamRepo.findTeamMembers(teamId)).thenReturn(members);
+        when(userService.getTeamMembers(teamId)).thenReturn(members);
         when(security.getCurrentUser()).thenReturn(me);
-        when(teamRepo.findByMemberId(me.getId())).thenReturn(teams);
+        when(teamRepo.findByMembers_IdAndMembers_IdIsNotNull(me.getId())).thenReturn(teams);
 
         List<User> result = teamService.getTeamMembers(teamId);
 
         assertEquals(2, result.size());
-        verify(teamRepo, times(1)).findTeamMembers(teamId);
+        verify(userService, times(1)).getTeamMembers(teamId);
     }
 
     @Test
     void isUserInTeam_True() {
-        when(teamRepo.findByMemberId(2L)).thenReturn(Arrays.asList(team1));
+        when(teamRepo.findByMembers_IdAndMembers_IdIsNotNull(2L)).thenReturn(Arrays.asList(team1));
 
         boolean result = teamService.isUserInTeam(1L, 2L);
 
@@ -427,7 +429,7 @@ class TeamServiceImplTest {
 
     @Test
     void isUserInTeam_False() {
-        when(teamRepo.findByMemberId(3L)).thenReturn(List.of());
+        when(teamRepo.findByMembers_IdAndMembers_IdIsNotNull(3L)).thenReturn(List.of());
 
         boolean result = teamService.isUserInTeam(1L, 3L);
 

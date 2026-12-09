@@ -17,6 +17,8 @@ import Team from './components/team/Team';
 import Calendar from './components/calendar/Calendar';
 import Reports from './pages/Reports';
 import Settings from './pages/Settings';
+import RestorePage from './components/layout/RestorePage';
+import ThemeSync from './components/common/ThemeSync';
 import TaskDetails from './components/tasks/TaskDetails';
 import ForgotPassword from './components/auth/ForgotPassword';
 import ResetPassword from './components/auth/ResetPassword';
@@ -34,6 +36,7 @@ const queryClient = new QueryClient({
 const App: React.FC = () => {
   return (
     <QueryClientProvider client={queryClient}>
+      <ThemeSync />
       <AuthProvider>
         <ToastProvider>
           <Router>
@@ -45,7 +48,7 @@ const App: React.FC = () => {
               <Route path="/oauth2/redirect" element={<OAuth2Redirect />} />
               <Route element={<ProtectedRoute />}>
                 <Route path="/" element={<Layout />}>
-                  <Route index element={<Navigate to="/dashboard" replace />} />
+                  <Route index element={<RestorePage />} />
                   <Route path="dashboard" element={<Dashboard />} />
                   <Route path="projects" element={<ProjectList />} />
                   <Route path="projects/:id" element={<ProjectDetails />} />

@@ -1,9 +1,10 @@
+import { getReturnPage } from '../../utils/navigation';
 import React, { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { LogIn, Mail, Lock, Eye, EyeOff } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { LogIn, Mail, Lock, Eye, EyeOff, Github, Chrome } from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { useToast } from '../../hooks/useToast';
 import Input from '../common/Input';
@@ -18,10 +19,23 @@ const loginSchema = z.object({
 type LoginFormData = z.infer<typeof loginSchema>;
 
 const Login: React.FC = () => {
-  const { login } = useAuth();
+  const { login, oauthLogin } = useAuth();
   const { success, error } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
   const [showPassword, setShowPassword] = useState(false);
+  const [oauthLoading, setOauthLoading] = useState<string | null>(null);
+
+  const handleOAuthLogin = async (provider: 'google' | 'github') => {
+    try {
+      setOauthLoading(provider);
+      await oauthLogin(provider);
+    } catch (err) {
+      console.error(`Failed to initiate ${provider} login:`, err);
+      error(`Failed to initiate ${provider} login`);
+      setOauthLoading(null);
+    }
+  };
   
   const {
     register,
@@ -35,7 +49,7 @@ const Login: React.FC = () => {
     try {
       await login(data.username, data.password);
       success('Successfully logged in!');
-      navigate('/dashboard', { replace: true });
+      navigate(getReturnPage(location.state?.from), { replace: true });
     } catch (err: any) {
       error(err.response?.data?.error || 'Login failed');
     }
@@ -112,6 +126,44 @@ const Login: React.FC = () => {
               </Button>
             </CardFooter>
           </form>
+          <div className="px-6 pb-6">
+            <div className="relative my-4">
+              <div className="absolute inset-0 flex items-center">
+                <div className="w-full border-t border-gray-300 dark:border-gray-700" />
+              </div>
+              <div className="relative flex justify-center text-xs">
+                <span className="px-3 bg-white dark:bg-gray-800 text-gray-500 dark:text-gray-400">Or continue with</span>
+              </div>
+            </div>
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => handleOAuthLogin('google')}
+                disabled={oauthLoading !== null}
+                className="w-full inline-flex justify-center items-center py-2 px-4 border border-gray-300 dark:border-gray-700 rounded-md bg-white dark:bg-gray-800 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {oauthLoading === 'google' ? (
+                  <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-gray-500 mr-2" />
+                ) : (
+                  <Chrome className="h-4 w-4 mr-2" />
+                )}
+                Sign in with Google
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOAuthLogin('github')}
+                disabled={oauthLoading !== null}
+                className="w-full inline-flex justify-center items-center py-2 px-4 border border-gray-300 dark:border-gray-700 rounded-md bg-white dark:bg-gray-800 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {oauthLoading === 'github' ? (
+                  <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-gray-500 mr-2" />
+                ) : (
+                  <Github className="h-4 w-4 mr-2" />
+                )}
+                Sign in with GitHub
+              </button>
+            </div>
+          </div>
         </Card>
 
         <div className="text-center">

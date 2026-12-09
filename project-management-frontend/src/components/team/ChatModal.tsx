@@ -1,3 +1,5 @@
+import { createPortal } from 'react-dom';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { 
   X, Send, Paperclip, Smile, Check, CheckCheck, Download, 
@@ -43,6 +45,7 @@ const ChatModal: React.FC<ChatModalProps> = ({
   onClose
 }) => {
   const { user } = useAuth();
+  useBodyScrollLock(isOpen);
   const { error: showError } = useToast();
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
@@ -342,16 +345,17 @@ const ChatModal: React.FC<ChatModalProps> = ({
 
   if (!isOpen) return null;
 
-  return (
+  return createPortal(
     <>
-      <div className="fixed inset-0 z-50 overflow-y-auto">
-        <div className="flex min-h-full items-center justify-center p-4">
+      <div className="fixed inset-0 z-[150] overflow-y-auto overscroll-contain">
+        <div className="flex min-h-full items-center justify-center p-2 sm:p-4">
           <div className="fixed inset-0 bg-black bg-opacity-50" onClick={onClose}></div>
           
-          <div className="relative bg-white dark:bg-gray-800 rounded-lg shadow-xl w-full max-w-2xl">
-            <div className="flex items-center justify-between border-b border-gray-200 dark:border-gray-700 px-6 py-4">
-              <div className="flex items-center space-x-3">
-                <div className="relative">
+          <div role="dialog" aria-modal="true" aria-label={receiverName}
+          className="relative flex min-w-0 max-h-[calc(var(--app-viewport-height)-1rem)] sm:max-h-[calc(var(--app-viewport-height)-2rem)] flex-col bg-white dark:bg-gray-800 rounded-lg shadow-xl w-full max-w-2xl">
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-gray-200 dark:border-gray-700 px-4 py-3 sm:px-6 sm:py-4">
+              <div className="flex min-w-0 items-center space-x-3">
+                <div className="relative shrink-0">
                   {receiverAvatar ? (
                     <img
                       src={receiverAvatar}
@@ -369,21 +373,21 @@ const ChatModal: React.FC<ChatModalProps> = ({
                     isConnected ? 'bg-green-500' : 'bg-gray-400'
                   }`}></div>
                 </div>
-                <div>
-                  <h3 className="font-semibold text-gray-900 dark:text-white">{receiverName}</h3>
+                <div className="min-w-0">
+                  <h3 className="truncate font-semibold text-gray-900 dark:text-white">{receiverName}</h3>
                   <p className="text-sm text-gray-600 dark:text-gray-400">
                     {isConnected ? 'Online' : 'Connecting...'}
                     {isReceiverTyping && ' • Typing...'}
                   </p>
                 </div>
               </div>
-              <button onClick={onClose} className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg">
+              <button onClick={onClose} aria-label="Close chat" className="shrink-0 p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg">
                 <X className="h-5 w-5 text-gray-500" />
               </button>
             </div>
 
-            <div className="h-[500px] flex flex-col">
-              <div {...getRootProps()} className={`flex-1 overflow-y-auto p-6 space-y-4 ${isDragActive ? 'bg-blue-50' : ''}`}>
+            <div className="h-[min(500px,calc(var(--app-viewport-height)-7rem))] min-h-0 flex flex-col">
+              <div {...getRootProps()} className={`min-h-0 flex-1 overflow-y-auto p-3 sm:p-6 space-y-4 ${isDragActive ? 'bg-blue-50' : ''}`}>
                 <input {...getInputProps()} />
                 {isDragActive && (
                   <div className="absolute inset-0 flex items-center justify-center bg-blue-500 bg-opacity-10 border-2 border-blue-500 border-dashed rounded-lg">
@@ -478,12 +482,12 @@ const ChatModal: React.FC<ChatModalProps> = ({
                       <Smile className="h-5 w-5 text-gray-500" />
                     </button>
                     {showEmojiPicker && (
-                      <div className="absolute bottom-12 left-0 z-10">
-                        <EmojiPicker onEmojiClick={onEmojiClick} />
+                      <div className="absolute bottom-12 -left-12 z-10 w-[min(350px,calc(100vw-4rem))] max-h-[calc(var(--app-viewport-height)-8rem)] overflow-y-auto">
+                        <EmojiPicker width="100%" onEmojiClick={onEmojiClick} />
                       </div>
                     )}
                   </div>
-                  <div className="flex-1">
+                  <div className="min-w-0 flex-1">
                     <Input
                       type="text"
                       value={message}
@@ -513,7 +517,7 @@ const ChatModal: React.FC<ChatModalProps> = ({
 
       {selectedImage && (
         <div 
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black bg-opacity-90 p-4"
+          className="fixed inset-0 z-[200] flex items-center justify-center bg-black bg-opacity-90 p-4"
           onClick={() => {
             setSelectedImage(null);
             setSelectedImageName('');
@@ -560,7 +564,8 @@ const ChatModal: React.FC<ChatModalProps> = ({
           </div>
         </div>
       )}
-    </>
+    </>,
+    document.body,
   );
 };
 

@@ -1,11 +1,13 @@
 package com.example.project_management_app.dto;
 
 import com.example.project_management_app.entity.Notification;
+import com.example.project_management_app.entity.CalendarActivity;
 import com.example.project_management_app.entity.Project;
 import com.example.project_management_app.entity.Task;
 import com.example.project_management_app.entity.User;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import java.time.LocalDateTime;
+import java.util.Locale;
 
 public class ActivityResponseDto {
     private Long id;
@@ -38,7 +40,25 @@ public class ActivityResponseDto {
             );
         }
 
-        // Set action based on type
+        String calendarOperation = switch (notification.getType()) {
+            case "CALENDAR_EVENT_CREATED" -> "CREATED";
+            case "CALENDAR_EVENT_UPDATED" -> "UPDATED";
+            case "CALENDAR_EVENT_DELETED" -> "DELETED";
+            default -> null;
+        };
+        if (calendarOperation != null && "CALENDAR_EVENT".equals(notification.getEntityType())
+                && ("meeting".equals(notification.getCalendarEventType())
+                || "custom".equals(notification.getCalendarEventType()))
+                && notification.getCalendarEventTitle() != null) {
+            setCalendarDetails(notification.getCalendarEventType(), calendarOperation, notification.getCalendarEventTitle());
+            if (sender == null) {
+                this.user = new UserSummaryDto();
+                this.user.setId(notification.getSenderId());
+                this.user.setName(notification.getSenderName());
+            }
+            return;
+        }
+
         switch (notification.getType()) {
             case "TASK_CREATED":
                 this.action = "created task";
@@ -70,6 +90,29 @@ public class ActivityResponseDto {
             default:
                 this.action = "performed action";
         }
+    }
+
+    public ActivityResponseDto(CalendarActivity activity, User actor) {
+        this.id = activity.getId();
+        setCalendarDetails(activity.getEventType(), activity.getOperation().name(), activity.getTitle());
+        this.createdAt = activity.getCreatedAt();
+        this.entity = new EntitySummaryDto(activity.getCalendarEventId(), "CALENDAR_EVENT");
+        if (actor != null) {
+            this.user = new UserSummaryDto(actor);
+        } else {
+            this.user = new UserSummaryDto();
+            this.user.setId(activity.getActorId());
+            this.user.setFirstName(activity.getActorFirstName());
+            this.user.setLastName(activity.getActorLastName());
+            this.user.setName(((activity.getActorFirstName() == null ? "" : activity.getActorFirstName())
+                    + " " + (activity.getActorLastName() == null ? "" : activity.getActorLastName())).trim());
+        }
+    }
+
+    private void setCalendarDetails(String eventType, String operation, String title) {
+        this.type = ("meeting".equals(eventType) ? "MEETING_" : "CUSTOM_EVENT_") + operation;
+        this.action = operation.toLowerCase(Locale.ROOT) + ("meeting".equals(eventType) ? " meeting" : " custom event");
+        this.content = title;
     }
 
     public ActivityResponseDto(Project project, String action, User user) {

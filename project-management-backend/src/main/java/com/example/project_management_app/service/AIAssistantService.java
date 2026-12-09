@@ -17,6 +17,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+/**
+ * Builds project and task prompts for the Groq chat API.
+ * Returns local fallback responses when the API key is absent or a request fails.
+ */
 @Service
 public class AIAssistantService {
 
@@ -34,19 +38,23 @@ public class AIAssistantService {
 
     private final RestTemplate restTemplate = new RestTemplate();
 
-    // Groq API endpoint (free and fast)
     private static final String GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions";
 
+    /**
+     * Submits a prompt to the Groq chat API, using a local fallback when the key
+     * is missing or the request throws an exception.
+     *
+     * @param prompt the user prompt sent with the project assistant system message
+     * @return the first response content, a fallback, or an unavailable-response message
+     */
     private String callAI(String prompt) {
         if (apiKey == null || apiKey.isEmpty()) {
             return generateMockResponse(prompt);
         }
 
         try {
-            // Prepare request body for Groq API
             Map<String, Object> requestBody = new HashMap<>();
-            // Updated to use current model - llama3-70b-8192 is deprecated
-            requestBody.put("model", "llama-3.3-70b-versatile");
+            requestBody.put("model", "openai/gpt-oss-120b");
             requestBody.put("messages", List.of(
                     Map.of("role", "system", "content", "You are a helpful project management assistant."),
                     Map.of("role", "user", "content", prompt)
@@ -54,7 +62,6 @@ public class AIAssistantService {
             requestBody.put("temperature", 0.7);
             requestBody.put("max_tokens", 500);
 
-            // Set headers
             org.springframework.http.HttpHeaders headers = new org.springframework.http.HttpHeaders();
             headers.set("Authorization", "Bearer " + apiKey);
             headers.set("Content-Type", "application/json");
@@ -62,7 +69,6 @@ public class AIAssistantService {
             org.springframework.http.HttpEntity<Map<String, Object>> entity =
                     new org.springframework.http.HttpEntity<>(requestBody, headers);
 
-            // Make API call
             org.springframework.http.ResponseEntity<Map> response = restTemplate.exchange(
                     GROQ_API_URL,
                     org.springframework.http.HttpMethod.POST,
@@ -70,7 +76,6 @@ public class AIAssistantService {
                     Map.class
             );
 
-            // Extract the response content
             Map<String, Object> responseBody = response.getBody();
             if (responseBody != null && responseBody.containsKey("choices")) {
                 List<Map<String, Object>> choices = (List<Map<String, Object>>) responseBody.get("choices");
@@ -157,13 +162,19 @@ public class AIAssistantService {
         return 0;
     }
 
+    /**
+     * Summarizes task progress and overdue work for a project.
+     *
+     * @param projectId the project to summarize
+     * @return the generated or fallback summary, or {@code "Project not found"}
+     */
     public String generateProjectSummary(Long projectId) {
         Project project = projectRepository.findById(projectId).orElse(null);
         if (project == null) {
             return "Project not found";
         }
 
-        List<Task> tasks = taskRepository.findByProject(project);
+        List<Task> tasks = taskRepository.findByProjectAndProjectIsNotNull(project);
         long totalTasks = tasks.size();
         long completedTasks = tasks.stream().filter(t -> t.getStatus() == Task.TaskStatus.DONE).count();
         long overdueTasks = tasks.stream().filter(t ->
@@ -196,6 +207,14 @@ public class AIAssistantService {
         return callAI(prompt);
     }
 
+    /**
+     * Requests a priority recommendation with a reason in JSON format.
+     * The response text is returned without parsing or validating the JSON.
+     *
+     * @param title the task title
+     * @param description the task description, or {@code null} for no description
+     * @return the generated or fallback recommendation text
+     */
     public String recommendTaskPriority(String title, String description) {
         String prompt = String.format("""
             Based on the following task, recommend a priority level (LOW, MEDIUM, HIGH, or URGENT).
@@ -210,14 +229,22 @@ public class AIAssistantService {
         return callAI(prompt);
     }
 
+    /**
+     * Answers a question using up to ten assigned tasks and five projects created
+     * by the user as context.
+     *
+     * @param userId the user whose task and project context is included
+     * @param question the question to answer
+     * @return the generated or fallback answer, or {@code "User not found"}
+     */
     public String answerUserQuestion(Long userId, String question) {
         User user = userRepository.findById(userId).orElse(null);
         if (user == null) {
             return "User not found";
         }
 
-        List<Task> userTasks = taskRepository.findByAssignedUser(user);
-        List<Project> userProjects = projectRepository.findByCreatedBy(user);
+        List<Task> userTasks = taskRepository.findByAssignedUserAndAssignedUserIsNotNull(user);
+        List<Project> userProjects = projectRepository.findByCreatedByAndCreatedByIsNotNull(user);
 
         String tasksContext = userTasks.stream()
                 .limit(10)
@@ -254,6 +281,14 @@ public class AIAssistantService {
         return callAI(prompt);
     }
 
+    /**
+     * Requests assignment suggestions using up to ten supplied team members.
+     * This method returns advice without changing task assignments.
+     *
+     * @param taskDescription the work for which members are suggested
+     * @param teamMembers the candidate members to include in the prompt
+     * @return the generated or fallback suggestion text
+     */
     public String suggestTeamMembers(String taskDescription, List<User> teamMembers) {
         String membersContext = teamMembers.stream()
                 .limit(10)

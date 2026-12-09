@@ -6,6 +6,7 @@ import com.example.project_management_app.entity.Project;
 import com.example.project_management_app.entity.Task;
 import com.example.project_management_app.entity.User;
 import com.example.project_management_app.repository.UserRepository;
+import com.example.project_management_app.repository.CalendarActivityRepository;
 import com.example.project_management_app.service.AccountService;
 import com.example.project_management_app.service.ProjectService;
 import com.example.project_management_app.service.TaskService;
@@ -50,6 +51,9 @@ class ActivityControllerTest {
 
     @Mock
     private UserRepository userRepository;
+
+    @Mock
+    private CalendarActivityRepository calendarActivityRepository;
 
     @InjectMocks
     private ActivityController activityController;

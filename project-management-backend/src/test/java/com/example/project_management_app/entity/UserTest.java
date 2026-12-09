@@ -101,7 +101,6 @@ class UserTest {
         try {
             Thread.sleep(10);
         } catch (InterruptedException e) {
-            // ignore
         }
 
         user.onUpdate();

@@ -1,5 +1,6 @@
 package com.example.project_management_app.service;
 
+import java.util.Optional;
 import com.example.project_management_app.entity.Team;
 import com.example.project_management_app.entity.User;
 import com.example.project_management_app.repository.TeamRepository;
@@ -90,9 +91,9 @@ class UserServiceTest {
 
     @Test
     void getUsersInSameTeamSuccess() {
-        when(teamRepository.findByMemberId(1L)).thenReturn(userTeams);
-        when(teamRepository.findTeamMembers(1L)).thenReturn(team1Members);
-        when(teamRepository.findTeamMembers(2L)).thenReturn(team2Members);
+        when(teamRepository.findByMembers_IdAndMembers_IdIsNotNull(1L)).thenReturn(userTeams);
+        when(teamRepository.findWithMembersByIdAndIdIsNotNull(1L)).thenReturn(Optional.of(teamWithMembers(1L, team1Members)));
+        when(teamRepository.findWithMembersByIdAndIdIsNotNull(2L)).thenReturn(Optional.of(teamWithMembers(2L, team2Members)));
 
         List<User> result = userService.getUsersInSameTeam(user1);
 
@@ -102,9 +103,9 @@ class UserServiceTest {
         assertTrue(result.stream().anyMatch(u -> u.getId().equals(2L)));
         assertTrue(result.stream().anyMatch(u -> u.getId().equals(3L)));
 
-        verify(teamRepository, times(1)).findByMemberId(1L);
-        verify(teamRepository, times(1)).findTeamMembers(1L);
-        verify(teamRepository, times(1)).findTeamMembers(2L);
+        verify(teamRepository, times(1)).findByMembers_IdAndMembers_IdIsNotNull(1L);
+        verify(teamRepository, times(1)).findWithMembersByIdAndIdIsNotNull(1L);
+        verify(teamRepository, times(1)).findWithMembersByIdAndIdIsNotNull(2L);
     }
 
     @Test
@@ -112,9 +113,9 @@ class UserServiceTest {
         List<User> team1MembersWithDuplicates = Arrays.asList(user1, user2, user1);
         List<User> team2MembersWithDuplicates = Arrays.asList(user1, user3, user2);
 
-        when(teamRepository.findByMemberId(1L)).thenReturn(userTeams);
-        when(teamRepository.findTeamMembers(1L)).thenReturn(team1MembersWithDuplicates);
-        when(teamRepository.findTeamMembers(2L)).thenReturn(team2MembersWithDuplicates);
+        when(teamRepository.findByMembers_IdAndMembers_IdIsNotNull(1L)).thenReturn(userTeams);
+        when(teamRepository.findWithMembersByIdAndIdIsNotNull(1L)).thenReturn(Optional.of(teamWithMembers(1L, team1MembersWithDuplicates)));
+        when(teamRepository.findWithMembersByIdAndIdIsNotNull(2L)).thenReturn(Optional.of(teamWithMembers(2L, team2MembersWithDuplicates)));
 
         List<User> result = userService.getUsersInSameTeam(user1);
 
@@ -124,17 +125,17 @@ class UserServiceTest {
         assertTrue(result.stream().anyMatch(u -> u.getId().equals(2L)));
         assertTrue(result.stream().anyMatch(u -> u.getId().equals(3L)));
 
-        verify(teamRepository, times(1)).findByMemberId(1L);
-        verify(teamRepository, times(1)).findTeamMembers(1L);
-        verify(teamRepository, times(1)).findTeamMembers(2L);
+        verify(teamRepository, times(1)).findByMembers_IdAndMembers_IdIsNotNull(1L);
+        verify(teamRepository, times(1)).findWithMembersByIdAndIdIsNotNull(1L);
+        verify(teamRepository, times(1)).findWithMembersByIdAndIdIsNotNull(2L);
     }
 
     @Test
     void getUsersInSameTeamSingleTeam() {
         List<Team> singleTeam = Arrays.asList(team1);
 
-        when(teamRepository.findByMemberId(1L)).thenReturn(singleTeam);
-        when(teamRepository.findTeamMembers(1L)).thenReturn(team1Members);
+        when(teamRepository.findByMembers_IdAndMembers_IdIsNotNull(1L)).thenReturn(singleTeam);
+        when(teamRepository.findWithMembersByIdAndIdIsNotNull(1L)).thenReturn(Optional.of(teamWithMembers(1L, team1Members)));
 
         List<User> result = userService.getUsersInSameTeam(user1);
 
@@ -143,46 +144,46 @@ class UserServiceTest {
         assertTrue(result.stream().anyMatch(u -> u.getId().equals(1L)));
         assertTrue(result.stream().anyMatch(u -> u.getId().equals(2L)));
 
-        verify(teamRepository, times(1)).findByMemberId(1L);
-        verify(teamRepository, times(1)).findTeamMembers(1L);
-        verify(teamRepository, never()).findTeamMembers(2L);
+        verify(teamRepository, times(1)).findByMembers_IdAndMembers_IdIsNotNull(1L);
+        verify(teamRepository, times(1)).findWithMembersByIdAndIdIsNotNull(1L);
+        verify(teamRepository, never()).findWithMembersByIdAndIdIsNotNull(2L);
     }
 
     @Test
     void getUsersInSameTeamNoTeams() {
-        when(teamRepository.findByMemberId(1L)).thenReturn(Collections.emptyList());
+        when(teamRepository.findByMembers_IdAndMembers_IdIsNotNull(1L)).thenReturn(Collections.emptyList());
 
         List<User> result = userService.getUsersInSameTeam(user1);
 
         assertNotNull(result);
         assertTrue(result.isEmpty());
 
-        verify(teamRepository, times(1)).findByMemberId(1L);
-        verify(teamRepository, never()).findTeamMembers(anyLong());
+        verify(teamRepository, times(1)).findByMembers_IdAndMembers_IdIsNotNull(1L);
+        verify(teamRepository, never()).findWithMembersByIdAndIdIsNotNull(anyLong());
     }
 
     @Test
     void getUsersInSameTeamEmptyTeamMembers() {
-        when(teamRepository.findByMemberId(1L)).thenReturn(userTeams);
-        when(teamRepository.findTeamMembers(1L)).thenReturn(Collections.emptyList());
-        when(teamRepository.findTeamMembers(2L)).thenReturn(Collections.emptyList());
+        when(teamRepository.findByMembers_IdAndMembers_IdIsNotNull(1L)).thenReturn(userTeams);
+        when(teamRepository.findWithMembersByIdAndIdIsNotNull(1L)).thenReturn(Optional.of(teamWithMembers(1L, Collections.emptyList())));
+        when(teamRepository.findWithMembersByIdAndIdIsNotNull(2L)).thenReturn(Optional.of(teamWithMembers(2L, Collections.emptyList())));
 
         List<User> result = userService.getUsersInSameTeam(user1);
 
         assertNotNull(result);
         assertTrue(result.isEmpty());
 
-        verify(teamRepository, times(1)).findByMemberId(1L);
-        verify(teamRepository, times(1)).findTeamMembers(1L);
-        verify(teamRepository, times(1)).findTeamMembers(2L);
+        verify(teamRepository, times(1)).findByMembers_IdAndMembers_IdIsNotNull(1L);
+        verify(teamRepository, times(1)).findWithMembersByIdAndIdIsNotNull(1L);
+        verify(teamRepository, times(1)).findWithMembersByIdAndIdIsNotNull(2L);
     }
 
     @Test
     void getUsersInProjectTeamSuccess() {
         when(accountService.getCurrentUser()).thenReturn(currentUser);
-        when(teamRepository.findByMemberId(1L)).thenReturn(userTeams);
-        when(teamRepository.findTeamMembers(1L)).thenReturn(team1Members);
-        when(teamRepository.findTeamMembers(2L)).thenReturn(team2Members);
+        when(teamRepository.findByMembers_IdAndMembers_IdIsNotNull(1L)).thenReturn(userTeams);
+        when(teamRepository.findWithMembersByIdAndIdIsNotNull(1L)).thenReturn(Optional.of(teamWithMembers(1L, team1Members)));
+        when(teamRepository.findWithMembersByIdAndIdIsNotNull(2L)).thenReturn(Optional.of(teamWithMembers(2L, team2Members)));
 
         List<User> result = userService.getUsersInProjectTeam(1L);
 
@@ -193,9 +194,9 @@ class UserServiceTest {
         assertTrue(result.stream().anyMatch(u -> u.getId().equals(3L)));
 
         verify(accountService, times(1)).getCurrentUser();
-        verify(teamRepository, times(1)).findByMemberId(1L);
-        verify(teamRepository, times(1)).findTeamMembers(1L);
-        verify(teamRepository, times(1)).findTeamMembers(2L);
+        verify(teamRepository, times(1)).findByMembers_IdAndMembers_IdIsNotNull(1L);
+        verify(teamRepository, times(1)).findWithMembersByIdAndIdIsNotNull(1L);
+        verify(teamRepository, times(1)).findWithMembersByIdAndIdIsNotNull(2L);
     }
 
     @Test
@@ -204,9 +205,9 @@ class UserServiceTest {
         List<User> team2MembersWithDuplicates = Arrays.asList(user1, user3, user2);
 
         when(accountService.getCurrentUser()).thenReturn(currentUser);
-        when(teamRepository.findByMemberId(1L)).thenReturn(userTeams);
-        when(teamRepository.findTeamMembers(1L)).thenReturn(team1MembersWithDuplicates);
-        when(teamRepository.findTeamMembers(2L)).thenReturn(team2MembersWithDuplicates);
+        when(teamRepository.findByMembers_IdAndMembers_IdIsNotNull(1L)).thenReturn(userTeams);
+        when(teamRepository.findWithMembersByIdAndIdIsNotNull(1L)).thenReturn(Optional.of(teamWithMembers(1L, team1MembersWithDuplicates)));
+        when(teamRepository.findWithMembersByIdAndIdIsNotNull(2L)).thenReturn(Optional.of(teamWithMembers(2L, team2MembersWithDuplicates)));
 
         List<User> result = userService.getUsersInProjectTeam(1L);
 
@@ -217,9 +218,9 @@ class UserServiceTest {
         assertTrue(result.stream().anyMatch(u -> u.getId().equals(3L)));
 
         verify(accountService, times(1)).getCurrentUser();
-        verify(teamRepository, times(1)).findByMemberId(1L);
-        verify(teamRepository, times(1)).findTeamMembers(1L);
-        verify(teamRepository, times(1)).findTeamMembers(2L);
+        verify(teamRepository, times(1)).findByMembers_IdAndMembers_IdIsNotNull(1L);
+        verify(teamRepository, times(1)).findWithMembersByIdAndIdIsNotNull(1L);
+        verify(teamRepository, times(1)).findWithMembersByIdAndIdIsNotNull(2L);
     }
 
     @Test
@@ -227,8 +228,8 @@ class UserServiceTest {
         List<Team> singleTeam = Arrays.asList(team1);
 
         when(accountService.getCurrentUser()).thenReturn(currentUser);
-        when(teamRepository.findByMemberId(1L)).thenReturn(singleTeam);
-        when(teamRepository.findTeamMembers(1L)).thenReturn(team1Members);
+        when(teamRepository.findByMembers_IdAndMembers_IdIsNotNull(1L)).thenReturn(singleTeam);
+        when(teamRepository.findWithMembersByIdAndIdIsNotNull(1L)).thenReturn(Optional.of(teamWithMembers(1L, team1Members)));
 
         List<User> result = userService.getUsersInProjectTeam(1L);
 
@@ -238,15 +239,15 @@ class UserServiceTest {
         assertTrue(result.stream().anyMatch(u -> u.getId().equals(2L)));
 
         verify(accountService, times(1)).getCurrentUser();
-        verify(teamRepository, times(1)).findByMemberId(1L);
-        verify(teamRepository, times(1)).findTeamMembers(1L);
-        verify(teamRepository, never()).findTeamMembers(2L);
+        verify(teamRepository, times(1)).findByMembers_IdAndMembers_IdIsNotNull(1L);
+        verify(teamRepository, times(1)).findWithMembersByIdAndIdIsNotNull(1L);
+        verify(teamRepository, never()).findWithMembersByIdAndIdIsNotNull(2L);
     }
 
     @Test
     void getUsersInProjectTeamNoTeams() {
         when(accountService.getCurrentUser()).thenReturn(currentUser);
-        when(teamRepository.findByMemberId(1L)).thenReturn(Collections.emptyList());
+        when(teamRepository.findByMembers_IdAndMembers_IdIsNotNull(1L)).thenReturn(Collections.emptyList());
 
         List<User> result = userService.getUsersInProjectTeam(1L);
 
@@ -254,16 +255,16 @@ class UserServiceTest {
         assertTrue(result.isEmpty());
 
         verify(accountService, times(1)).getCurrentUser();
-        verify(teamRepository, times(1)).findByMemberId(1L);
-        verify(teamRepository, never()).findTeamMembers(anyLong());
+        verify(teamRepository, times(1)).findByMembers_IdAndMembers_IdIsNotNull(1L);
+        verify(teamRepository, never()).findWithMembersByIdAndIdIsNotNull(anyLong());
     }
 
     @Test
     void getUsersInProjectTeamEmptyTeamMembers() {
         when(accountService.getCurrentUser()).thenReturn(currentUser);
-        when(teamRepository.findByMemberId(1L)).thenReturn(userTeams);
-        when(teamRepository.findTeamMembers(1L)).thenReturn(Collections.emptyList());
-        when(teamRepository.findTeamMembers(2L)).thenReturn(Collections.emptyList());
+        when(teamRepository.findByMembers_IdAndMembers_IdIsNotNull(1L)).thenReturn(userTeams);
+        when(teamRepository.findWithMembersByIdAndIdIsNotNull(1L)).thenReturn(Optional.of(teamWithMembers(1L, Collections.emptyList())));
+        when(teamRepository.findWithMembersByIdAndIdIsNotNull(2L)).thenReturn(Optional.of(teamWithMembers(2L, Collections.emptyList())));
 
         List<User> result = userService.getUsersInProjectTeam(1L);
 
@@ -271,9 +272,9 @@ class UserServiceTest {
         assertTrue(result.isEmpty());
 
         verify(accountService, times(1)).getCurrentUser();
-        verify(teamRepository, times(1)).findByMemberId(1L);
-        verify(teamRepository, times(1)).findTeamMembers(1L);
-        verify(teamRepository, times(1)).findTeamMembers(2L);
+        verify(teamRepository, times(1)).findByMembers_IdAndMembers_IdIsNotNull(1L);
+        verify(teamRepository, times(1)).findWithMembersByIdAndIdIsNotNull(1L);
+        verify(teamRepository, times(1)).findWithMembersByIdAndIdIsNotNull(2L);
     }
 
     @Test
@@ -302,5 +303,12 @@ class UserServiceTest {
         assertTrue(result.isEmpty());
 
         verify(userRepository, times(1)).findAll();
+    }
+
+    private Team teamWithMembers(Long id, List<User> members) {
+        Team team = new Team();
+        team.setId(id);
+        team.setMembers(members);
+        return team;
     }
 }

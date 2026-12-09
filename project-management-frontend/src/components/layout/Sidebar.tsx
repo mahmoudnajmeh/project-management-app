@@ -1,3 +1,6 @@
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
+import { getProfilePictureUrl } from '../../utils/profilePicture';
 import React, { useState, useEffect } from 'react';
 import {
   LayoutDashboard,
@@ -13,16 +16,14 @@ import {
 import { NavLink, useNavigate } from 'react-router-dom';
 import { cn } from '../../utils/helpers';
 import { useProjects } from '../../hooks/useProjects';
-import { usersApi } from '../../api/users';
+import { teamsApi } from '../../api/teams';
+import { useAuth } from '../../hooks/useAuth';
 import { useToast } from '../../hooks/useToast';
 import Button from '../common/Button';
 import Modal from '../common/Modal';
 import ProjectForm from '../projects/ProjectForm';
-import io from 'socket.io-client';
-
-const socket = io('http://localhost:8080', {
-  withCredentials: true
-});
+import { subscribeToPresence } from '../../api/presence';
+import type { PresenceUser } from '../../api/presence';
 
 interface SidebarProps {
   isOpen?: boolean;
@@ -39,7 +40,7 @@ interface TeamMember {
   profilePictureFileName?: string;
   profilePictureUrl?: string;
   profilePicturePath?: string;
-  lastActivity: string;
+  lastActivity: string | null;
   createdAt: string;
   updatedAt: string;
   isOnline?: boolean;
@@ -47,9 +48,17 @@ interface TeamMember {
 
 const Sidebar: React.FC<SidebarProps> = ({ isOpen = true, onClose }) => {
   const navigate = useNavigate();
+  const isDesktop = useMediaQuery('(min-width: 1024px)');
+  useBodyScrollLock(isOpen && Boolean(onClose) && !isDesktop);
   const { myProjects, isLoading: projectsLoading } = useProjects();
   const { success } = useToast();
-  const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
+  const { user: currentUser } = useAuth();
+  const [memberDetails, setTeamMembers] = useState<TeamMember[]>([]);
+  const [presence, setPresence] = useState<ReadonlyMap<number, PresenceUser>>(new Map());
+  const teamMembers = memberDetails.map(member => {
+    const status = presence.get(member.id);
+    return { ...member, isOnline: status?.isOnline ?? false, lastActivity: status ? status.lastActivity : member.lastActivity };
+  });
   const [isLoadingMembers, setIsLoadingMembers] = useState(false);
   const [isNewProjectModalOpen, setIsNewProjectModalOpen] = useState(false);
 
@@ -64,97 +73,49 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen = true, onClose }) => {
   ];
 
   useEffect(() => {
-    fetchTeamMembers();
+    if (!currentUser || !localStorage.getItem('token')) return;
+    let active = true;
+    const fetchTeamMembers = async () => {
+      try {
+        setIsLoadingMembers(true);
+        const response = await teamsApi.getMyTeams();
+        const visibleUsers = new Map<number, TeamMember>();
+        if (currentUser) {
+          visibleUsers.set(currentUser.id, currentUser as TeamMember);
+        }
+        for (const team of response.data as Array<{ createdBy?: TeamMember; members?: TeamMember[] }>) {
+          if (team.createdBy) {
+            visibleUsers.set(team.createdBy.id, team.createdBy);
+          }
+          for (const member of team.members || []) {
+            visibleUsers.set(member.id, member);
+          }
+        }
+        const transformedData = Array.from(visibleUsers.values()).map(user => ({
+          ...user,
+          profilePictureFileName: user.profilePictureFileName ?? undefined,
+          lastActivity: user.lastActivity ?? null
+        }));
 
-    socket.on('user_status_change', handleUserStatusChange);
-    socket.on('user_last_activity', handleUserLastActivity);
-
-    return () => {
-      socket.off('user_status_change', handleUserStatusChange);
-      socket.off('user_last_activity', handleUserLastActivity);
+        if (active) setTeamMembers(transformedData);
+      } catch (err) {
+        console.error('Failed to load team members:', err);
+      } finally {
+        if (active) setIsLoadingMembers(false);
+      }
     };
-  }, []);
-
-  const fetchTeamMembers = async () => {
-    try {
-      setIsLoadingMembers(true);
-      const response = await usersApi.getAllUsers();
-      const transformedData = response.data.map((user: any) => ({
-        ...user,
-        profilePictureFileName: user.profilePictureFileName ?? undefined,
-        lastActivity: user.lastActivity || user.updatedAt,
-        isOnline: calculateOnlineStatus(user.lastActivity || user.updatedAt)
-      }));
-      
-      setTeamMembers(transformedData);
-    } catch (err: any) {
-      console.error('Failed to load team members:', err);
-    } finally {
-      setIsLoadingMembers(false);
-    }
-  };
-
-  const calculateOnlineStatus = (lastActivity: string) => {
-    if (!lastActivity) return false;
-    
-    const lastActive = new Date(lastActivity);
-    const now = new Date();
-    const diffInMinutes = Math.floor((now.getTime() - lastActive.getTime()) / (1000 * 60));
-    
-    return diffInMinutes < 5;
-  };
-
-  const handleUserStatusChange = (data: { userId: number; isOnline: boolean; lastActivity: string }) => {
-    setTeamMembers(prev => prev.map(member => {
-      if (member.id === data.userId) {
-        return {
-          ...member,
-          isOnline: data.isOnline,
-          lastActivity: data.lastActivity
-        };
-      }
-      return member;
-    }));
-  };
-
-  const handleUserLastActivity = (data: { userId: number; lastActivity: string }) => {
-    setTeamMembers(prev => prev.map(member => {
-      if (member.id === data.userId) {
-        return {
-          ...member,
-          lastActivity: data.lastActivity,
-          isOnline: calculateOnlineStatus(data.lastActivity)
-        };
-      }
-      return member;
-    }));
-  };
+    void fetchTeamMembers();
+    const unsubscribe = subscribeToPresence(setPresence);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [currentUser]);
 
   const getInitials = (firstName: string = '', lastName: string = '') => {
     return `${firstName?.[0] || ''}${lastName?.[0] || ''}`.toUpperCase() || 'U';
   };
 
-  const getProfilePictureUrl = (member: TeamMember) => {
-    const timestamp = Date.now();
-
-    if (member.profilePictureFileName) {
-      return `http://localhost:8080/api/users/profile-picture/${member.profilePictureFileName}?t=${timestamp}`;
-    }
-
-    if (member.profilePictureUrl && member.profilePictureUrl.startsWith('http')) {
-      return `${member.profilePictureUrl}?t=${timestamp}`;
-    }
-
-    if (member.profilePictureUrl && !member.profilePictureUrl.startsWith('http')) {
-      return `http://localhost:8080${member.profilePictureUrl}?t=${timestamp}`;
-    }
-
-    if (member.profilePicturePath) {
-      return `http://localhost:8080${member.profilePicturePath}?t=${timestamp}`;
-    }
-
-    return null;
-  };
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -241,7 +202,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen = true, onClose }) => {
       .sort((a, b) => {
         if (getUserStatus(a) && !getUserStatus(b)) return -1;
         if (!getUserStatus(a) && getUserStatus(b)) return 1;
-        return new Date(b.lastActivity).getTime() - new Date(a.lastActivity).getTime();
+        return (Date.parse(b.lastActivity ?? '') || 0) - (Date.parse(a.lastActivity ?? '') || 0);
       })
       .slice(0, 5);
   };
@@ -257,7 +218,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen = true, onClose }) => {
 
       <aside
         className={cn(
-          'fixed lg:sticky top-16 lg:top-0 left-0 z-40 h-[calc(100vh-4rem)] w-64 border-r border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 transition-transform lg:translate-x-0 overflow-y-auto',
+          'fixed lg:sticky top-16 left-0 z-40 h-[calc(var(--app-viewport-height)-4rem)] w-64 max-w-[calc(100vw-2rem)] shrink-0 self-start border-r border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 transition-transform lg:translate-x-0 overflow-y-auto',
           isOpen ? 'translate-x-0' : '-translate-x-full'
         )}
       >
@@ -415,7 +376,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen = true, onClose }) => {
                               }`}
                             />
                           </div>
-                          <div className="ml-3 text-left">
+                          <div className="ml-3 min-w-0 text-left">
                             <p className="text-xs font-medium text-gray-900 dark:text-white truncate">
                               {member.firstName} {member.lastName}
                             </p>

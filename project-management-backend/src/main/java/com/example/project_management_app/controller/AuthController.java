@@ -19,6 +19,9 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+/**
+ * Exposes account registration, login, and password recovery endpoints.
+ */
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
@@ -33,7 +36,6 @@ public class AuthController {
 
     @PostMapping("/register")
     public ResponseEntity<?> register(@Valid @RequestBody UserDto userDto, BindingResult bindingResult) {
-        // Handle validation errors
         if (bindingResult.hasErrors()) {
             Map<String, String> errors = new HashMap<>();
             for (FieldError error : bindingResult.getFieldErrors()) {
@@ -68,7 +70,6 @@ public class AuthController {
     public ResponseEntity<?> registerWithToken(@Valid @RequestBody UserDto userDto,
                                                @RequestParam String token,
                                                BindingResult bindingResult) {
-        // Handle validation errors
         if (bindingResult.hasErrors()) {
             Map<String, String> errors = new HashMap<>();
             for (FieldError error : bindingResult.getFieldErrors()) {
@@ -114,7 +115,6 @@ public class AuthController {
 
     @PostMapping("/login")
     public ResponseEntity<?> login(@Valid @RequestBody LoginRequest loginRequest, BindingResult bindingResult) {
-        // Handle validation errors
         if (bindingResult.hasErrors()) {
             Map<String, String> errors = new HashMap<>();
             for (FieldError error : bindingResult.getFieldErrors()) {
@@ -164,6 +164,13 @@ public class AuthController {
         return ResponseEntity.ok("Auth endpoint is working");
     }
 
+    /**
+     * Requests a reset email and returns the same success message for an accepted
+     * request or a runtime failure, so that response does not disclose account existence.
+     *
+     * @param request the validated password reset email request
+     * @return a generic acknowledgment, or an error for other email delivery failures
+     */
     @PostMapping("/forgot-password")
     public ResponseEntity<?> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
         System.out.println("=== FORGOT PASSWORD ENDPOINT CALLED ===");
@@ -177,7 +184,6 @@ public class AuthController {
             return ResponseEntity.ok(response);
         } catch (RuntimeException e) {
             System.out.println("Runtime error: " + e.getMessage());
-            // Don't reveal if email exists or not for security
             Map<String, String> response = new HashMap<>();
             response.put("message", "If an account exists with this email, you will receive a password reset link.");
             return ResponseEntity.ok(response);

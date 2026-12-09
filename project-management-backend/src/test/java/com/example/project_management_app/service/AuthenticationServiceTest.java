@@ -110,7 +110,7 @@ class AuthenticationServiceTest {
         assertNotNull(result);
         assertEquals(token, result);
 
-        verify(userRepository, times(2)).findByUsername(username); // Called in authenticate and loadUserByUsername
+        verify(userRepository, times(2)).findByUsername(username);
         verify(passwordEncoder, times(1)).matches(password, encodedPassword);
         verify(jwtUtil, times(1)).generateToken(username);
     }
@@ -227,7 +227,7 @@ class AuthenticationServiceTest {
         assertNotNull(result);
         assertEquals(token, result);
 
-        verify(userRepository, times(2)).findByUsername(specialUsername); // Called in authenticate and loadUserByUsername
+        verify(userRepository, times(2)).findByUsername(specialUsername);
         verify(passwordEncoder, times(1)).matches(password, encodedPassword);
         verify(jwtUtil, times(1)).generateToken(specialUsername);
     }
@@ -250,7 +250,7 @@ class AuthenticationServiceTest {
         assertNotNull(result);
         assertEquals(token, result);
 
-        verify(userRepository, times(2)).findByUsername(longUsername); // Called in authenticate and loadUserByUsername
+        verify(userRepository, times(2)).findByUsername(longUsername);
         verify(passwordEncoder, times(1)).matches(password, encodedPassword);
         verify(jwtUtil, times(1)).generateToken(longUsername);
     }
