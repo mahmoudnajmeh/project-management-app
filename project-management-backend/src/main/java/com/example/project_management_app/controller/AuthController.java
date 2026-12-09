@@ -183,13 +183,12 @@ public class AuthController {
             response.put("message", "If an account exists with this email, you will receive a password reset link.");
             return ResponseEntity.ok(response);
         } catch (RuntimeException e) {
-            System.out.println("Runtime error: " + e.getMessage());
+            System.out.println("Password reset email request failed");
             Map<String, String> response = new HashMap<>();
             response.put("message", "If an account exists with this email, you will receive a password reset link.");
             return ResponseEntity.ok(response);
         } catch (Exception e) {
-            System.out.println("Unexpected error: " + e.getMessage());
-            e.printStackTrace();
+            System.out.println("Password reset email delivery failed");
             Map<String, String> errorResponse = new HashMap<>();
             errorResponse.put("error", "Failed to send reset email. Please try again later.");
             return ResponseEntity.status(500).body(errorResponse);

@@ -13,6 +13,7 @@ import com.example.project_management_app.repository.TeamRepository;
 import com.example.project_management_app.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -53,9 +54,13 @@ public class CalendarEventServiceImpl implements CalendarEventService {
     @Autowired
     private NotificationService notificationService;
 
+    @Autowired
+    private ProjectAssigneeService projectAssigneeService;
+
     @Override
     public CalendarEvent createEvent(CalendarEventDto eventDto) {
         User currentUser = accountService.getCurrentUser();
+        validateReferences(eventDto.getProjectId(), eventDto.getAssignedUserId(), currentUser);
 
         CalendarEvent event = new CalendarEvent();
         event.setTitle(eventDto.getTitle());
@@ -106,9 +111,12 @@ public class CalendarEventServiceImpl implements CalendarEventService {
         CalendarEvent event = getEventById(id);
         User currentUser = accountService.getCurrentUser();
 
-        if (!event.getCreator().getId().equals(currentUser.getId())) {
-            throw new RuntimeException("Only the event creator can update this event");
+        if (!isCreator(event, currentUser)) {
+            throw new AccessDeniedException("Only the event creator can update this event");
         }
+
+        validateReferences(eventDto.getProjectId() != null ? eventDto.getProjectId() : event.getProjectId(),
+                eventDto.getAssignedUserId() != null ? eventDto.getAssignedUserId() : event.getAssignedUserId(), currentUser);
 
         if (eventDto.getTitle() != null) {
             event.setTitle(eventDto.getTitle());
@@ -169,8 +177,8 @@ public class CalendarEventServiceImpl implements CalendarEventService {
         CalendarEvent event = getEventById(id);
         User currentUser = accountService.getCurrentUser();
 
-        if (!event.getCreator().getId().equals(currentUser.getId())) {
-            throw new RuntimeException("Only the event creator can delete this event");
+        if (!isCreator(event, currentUser)) {
+            throw new AccessDeniedException("Only the event creator can delete this event");
         }
 
         List<User> teamMembers = userService.getUsersInSameTeam(currentUser);
@@ -202,6 +210,13 @@ public class CalendarEventServiceImpl implements CalendarEventService {
         CalendarEvent event = calendarEventRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Calendar event not found with id: " + id));
 
+        if (!isCreator(event, accountService.getCurrentUser())) {
+            if (event.getProjectId() == null) {
+                throw new AccessDeniedException("Calendar event access denied");
+            }
+            projectAssigneeService.getEligibleUsers(event.getProjectId());
+        }
+
         if (event.getCreator() != null) {
             event.getCreator().getFirstName();
             event.getCreator().getLastName();
@@ -213,9 +228,7 @@ public class CalendarEventServiceImpl implements CalendarEventService {
 
     @Override
     public List<CalendarEvent> getAllEvents() {
-        List<CalendarEvent> events = calendarEventRepository.findAll();
-        enrichEventsWithCreatorDetails(events);
-        return events;
+        return getUserEvents();
     }
 
     @Override
@@ -223,16 +236,7 @@ public class CalendarEventServiceImpl implements CalendarEventService {
         User currentUser = accountService.getCurrentUser();
         List<CalendarEvent> userEvents = calendarEventRepository.findByCreator_IdAndCreatorIsNotNull(currentUser.getId());
 
-        List<Team> userTeams = teamRepository.findByMembers_IdAndMembers_IdIsNotNull(currentUser.getId());
-        List<CalendarEvent> teamEvents = new ArrayList<>();
-
-        for (Team team : userTeams) {
-            List<Project> teamProjects = projectRepository.findByTeamAndTeamIsNotNull(team);
-            for (Project project : teamProjects) {
-                List<CalendarEvent> projectEvents = calendarEventRepository.findByProjectIdAndProjectIdIsNotNullAndCreator_IdAndCreatorIsNotNull(project.getId(), currentUser.getId());
-                teamEvents.addAll(projectEvents);
-            }
-        }
+        List<CalendarEvent> teamEvents = getAccessibleProjectEvents(currentUser);
 
         Set<CalendarEvent> allEvents = new HashSet<>(userEvents);
         allEvents.addAll(teamEvents);
@@ -249,19 +253,11 @@ public class CalendarEventServiceImpl implements CalendarEventService {
         List<CalendarEvent> userEvents = calendarEventRepository.findByCreator_IdAndCreatorIsNotNullAndEventDateBetweenOrCreator_IdAndCreatorIsNotNullAndEndDateBetween(
                 currentUser.getId(), start, end, currentUser.getId(), start, end);
 
-        List<Team> userTeams = teamRepository.findByMembers_IdAndMembers_IdIsNotNull(currentUser.getId());
         List<CalendarEvent> teamEvents = new ArrayList<>();
 
-        for (Team team : userTeams) {
-            List<Project> teamProjects = projectRepository.findByTeamAndTeamIsNotNull(team);
-            for (Project project : teamProjects) {
-                List<CalendarEvent> projectEvents = calendarEventRepository.findByProjectIdAndProjectIdIsNotNullAndCreator_IdAndCreatorIsNotNull(project.getId(), currentUser.getId());
-                for (CalendarEvent event : projectEvents) {
-                    if ((event.getEventDate().isAfter(start) || event.getEventDate().isEqual(start)) &&
-                            (event.getEventDate().isBefore(end) || event.getEventDate().isEqual(end))) {
-                        teamEvents.add(event);
-                    }
-                }
+        for (CalendarEvent event : getAccessibleProjectEvents(currentUser)) {
+            if (isBetween(event.getEventDate(), start, end) || isBetween(event.getEndDate(), start, end)) {
+                teamEvents.add(event);
             }
         }
 
@@ -279,18 +275,11 @@ public class CalendarEventServiceImpl implements CalendarEventService {
         User currentUser = accountService.getCurrentUser();
         List<CalendarEvent> userEvents = calendarEventRepository.findByCreator_IdAndCreatorIsNotNullAndTypeAndTypeIsNotNull(currentUser.getId(), type);
 
-        List<Team> userTeams = teamRepository.findByMembers_IdAndMembers_IdIsNotNull(currentUser.getId());
         List<CalendarEvent> teamEvents = new ArrayList<>();
 
-        for (Team team : userTeams) {
-            List<Project> teamProjects = projectRepository.findByTeamAndTeamIsNotNull(team);
-            for (Project project : teamProjects) {
-                List<CalendarEvent> projectEvents = calendarEventRepository.findByProjectIdAndProjectIdIsNotNullAndCreator_IdAndCreatorIsNotNull(project.getId(), currentUser.getId());
-                for (CalendarEvent event : projectEvents) {
-                    if (event.getType().equals(type)) {
-                        teamEvents.add(event);
-                    }
-                }
+        for (CalendarEvent event : getAccessibleProjectEvents(currentUser)) {
+            if (type != null && type.equals(event.getType())) {
+                teamEvents.add(event);
             }
         }
 
@@ -305,9 +294,41 @@ public class CalendarEventServiceImpl implements CalendarEventService {
 
     @Override
     public List<CalendarEvent> getProjectEvents(Long projectId) {
-        List<CalendarEvent> events = calendarEventRepository.findByProjectIdAndProjectIdIsNotNullAndCreator_IdAndCreatorIsNotNull(projectId, accountService.getCurrentUser().getId());
+        projectAssigneeService.getEligibleUsers(projectId);
+        List<CalendarEvent> events = calendarEventRepository.findByProjectIdAndProjectIdIsNotNull(projectId);
         enrichEventsWithCreatorDetails(events);
         return events;
+    }
+
+    private boolean isCreator(CalendarEvent event, User user) {
+        return event.getCreator() != null && event.getCreator().getId().equals(user.getId());
+    }
+
+    private void validateReferences(Long projectId, Long assignedUserId, User user) {
+        if (projectId != null) {
+            List<User> eligible = projectAssigneeService.getEligibleUsers(projectId);
+            if (assignedUserId != null && eligible.stream().noneMatch(candidate -> candidate.getId().equals(assignedUserId))) {
+                throw new AccessDeniedException("Assignee is not part of this project");
+            }
+        } else if (assignedUserId != null && !assignedUserId.equals(user.getId())) {
+            throw new AccessDeniedException("A project is required to assign another user");
+        }
+    }
+
+    private List<CalendarEvent> getAccessibleProjectEvents(User user) {
+        Set<Long> projectIds = new HashSet<>();
+        projectRepository.findByCreatedByAndCreatedByIsNotNull(user)
+                .forEach(project -> projectIds.add(project.getId()));
+        Set<Team> userTeams = new HashSet<>(teamRepository.findByMembers_IdAndMembers_IdIsNotNull(user.getId()));
+        userTeams.addAll(teamRepository.findByCreatedBy_IdAndCreatedByIsNotNull(user.getId()));
+        for (Team team : userTeams) {
+            projectRepository.findByTeamAndTeamIsNotNull(team).forEach(project -> projectIds.add(project.getId()));
+        }
+        return projectIds.isEmpty() ? List.of() : calendarEventRepository.findByProjectIdInAndProjectIdIsNotNull(projectIds);
+    }
+
+    private boolean isBetween(LocalDateTime date, LocalDateTime start, LocalDateTime end) {
+        return date != null && !date.isBefore(start) && !date.isAfter(end);
     }
 
     private void enrichEventsWithCreatorDetails(List<CalendarEvent> events) {

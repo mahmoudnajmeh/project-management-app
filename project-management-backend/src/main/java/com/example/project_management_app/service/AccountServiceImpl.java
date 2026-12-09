@@ -220,16 +220,14 @@ public class AccountServiceImpl implements AccountService {
         String token = java.util.UUID.randomUUID().toString();
         PasswordResetToken resetToken = new PasswordResetToken(token, user);
         passwordResetTokenRepository.save(resetToken);
-        System.out.println("Generated new reset token: " + token);
 
         String resetLink = "http://localhost:3000/reset-password?token=" + token;
-        System.out.println("Reset link: " + resetLink);
 
         try {
             emailService.sendPasswordResetEmail(user.getEmail(), resetLink, user.getFirstName());
             System.out.println("✅ Email sending completed");
         } catch (Exception e) {
-            System.err.println("❌ Email sending failed: " + e.getMessage());
+            System.err.println("❌ Email sending failed");
             throw e;
         }
     }

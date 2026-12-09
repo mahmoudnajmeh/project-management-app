@@ -6,9 +6,14 @@ import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Collection;
 
 @Repository
 public interface CalendarEventRepository extends JpaRepository<CalendarEvent, Long> {
+
+    List<CalendarEvent> findByProjectIdInAndProjectIdIsNotNull(Collection<Long> projectIds);
+
+    List<CalendarEvent> findByProjectIdAndProjectIdIsNotNull(Long projectId);
 
     List<CalendarEvent> findByCreator_IdAndCreatorIsNotNull(Long userId);
 

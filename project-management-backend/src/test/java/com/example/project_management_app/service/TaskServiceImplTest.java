@@ -56,6 +56,9 @@ class TaskServiceImplTest {
     @Mock
     private NotificationService notificationService;
 
+    @Mock
+    private ProjectAssigneeService projectAssigneeService;
+
     @InjectMocks
     private TaskServiceImpl taskService;
 

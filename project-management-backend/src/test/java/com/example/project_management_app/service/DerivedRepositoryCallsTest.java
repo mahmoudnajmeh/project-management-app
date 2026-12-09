@@ -4,6 +4,7 @@ import com.example.project_management_app.entity.User;
 import com.example.project_management_app.repository.CalendarEventRepository;
 import com.example.project_management_app.repository.MessageRepository;
 import com.example.project_management_app.repository.TeamRepository;
+import com.example.project_management_app.repository.ProjectRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -26,6 +27,8 @@ class DerivedRepositoryCallsTest {
     @Mock private AccountService accountService;
     @Mock private CalendarEventRepository calendarEventRepository;
     @Mock private TeamRepository teamRepository;
+    @Mock private ProjectRepository projectRepository;
+    @Mock private ProjectAssigneeService projectAssigneeService;
     @Mock private MessageRepository messageRepository;
     @InjectMocks private CalendarEventServiceImpl calendarService;
     @InjectMocks private ChatService chatService;
@@ -50,10 +53,10 @@ class DerivedRepositoryCallsTest {
     }
 
     @Test
-    void projectLookupSuppliesThePreviouslyMissingProjectAndCreatorArguments() {
-        when(accountService.getCurrentUser()).thenReturn(user);
+    void projectLookupChecksMembershipBeforeLoadingSharedEvents() {
         calendarService.getProjectEvents(11L);
-        verify(calendarEventRepository).findByProjectIdAndProjectIdIsNotNullAndCreator_IdAndCreatorIsNotNull(11L, 7L);
+        verify(projectAssigneeService).getEligibleUsers(11L);
+        verify(calendarEventRepository).findByProjectIdAndProjectIdIsNotNull(11L);
     }
 
     @Test

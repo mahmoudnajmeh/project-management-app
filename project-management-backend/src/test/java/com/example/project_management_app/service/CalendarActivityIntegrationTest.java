@@ -43,7 +43,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.jpa.hibernate.ddl-auto=create-drop"
 })
 @ContextConfiguration(classes = CalendarActivityIntegrationTest.JpaConfiguration.class)
-@Import({CalendarEventServiceImpl.class, NotificationService.class, UserService.class, ActivityController.class})
+@Import({CalendarEventServiceImpl.class, NotificationService.class, UserService.class, ActivityController.class,
+        ProjectAssigneeService.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class CalendarActivityIntegrationTest {
     @Configuration
