@@ -12,6 +12,9 @@ import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -274,6 +277,40 @@ class AIApplicationContextIntegrationTest {
     }
 
     @Test
+    void generalPlanningQuestionsExplicitlyRetrieveEvidenceBeforeTheCompleteAnswer() throws Exception {
+        String answer = "Define the scope, identify owners, and plan milestones.";
+        scriptProvider(List.of(Map.of("resource", "projects")), false, List.of(answer), false);
+        mvc.perform(post("/api/ai/ask").header("Authorization", bearer(owner)).contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("question", "Give me a practical checklist for planning a small software project."))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.answer").value(answer));
+        JsonNode initial = providerRequests.getFirst();
+        assertEquals("function", initial.path("tool_choice").path("type").asText());
+        assertEquals("query_application_data", initial.path("tool_choice").path("function").path("name").asText());
+        assertTrue(initial.path("messages").get(initial.path("messages").size() - 1).path("content").asText()
+                .contains("must call query_application_data before answering"));
+        assertEquals("auto", providerRequests.get(1).path("tool_choice").asText());
+        provider.verify();
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void providerHttpFailuresLogStatusAndCodeWithoutLoggingCredentialsOrFailedGeneration(CapturedOutput output) throws Exception {
+        provider.expect(requestTo("https://provider.example.test/chat")).andRespond(withStatus(HttpStatus.BAD_REQUEST)
+                .contentType(MediaType.APPLICATION_JSON).body(write(Map.of("error", Map.of(
+                        "message", "Tool choice is required, but model did not call a tool",
+                        "code", "tool_use_failed", "failed_generation", "private-failed-generation test-provider-key")))));
+        mvc.perform(post("/api/ai/ask").header("Authorization", bearer(owner)).contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("question", "Give me a planning checklist."))))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error").value("AI service is currently unavailable. Please try again later."))
+                .andExpect(jsonPath("$.answer").doesNotExist());
+        assertTrue(output.getAll().contains("status=400, code=tool_use_failed"));
+        assertFalse(output.getAll().contains("test-provider-key"));
+        assertFalse(output.getAll().contains("private-failed-generation"));
+        provider.verify();
+    }
+
+    @Test
     void invalidToolsAndProviderFailuresNeverBecomeFabricatedAnswers() throws Exception {
         provider.expect(requestTo("https://provider.example.test/chat")).andRespond(withServerError());
         mvc.perform(post("/api/ai/ask").header("Authorization", bearer(owner)).contentType(MediaType.APPLICATION_JSON)
@@ -309,7 +346,8 @@ class AIApplicationContextIntegrationTest {
         assertFalse(answer.path("retrieved").get(1).toString().contains(outsider.getUsername()));
         assertFalse(answer.toString().contains(owner.getPassword()));
         assertEquals(4, users.count());
-        assertEquals("required", providerRequests.getFirst().path("tool_choice").asText());
+        assertEquals("function", providerRequests.getFirst().path("tool_choice").path("type").asText());
+        assertEquals("query_application_data", providerRequests.getFirst().path("tool_choice").path("function").path("name").asText());
         provider.verify();
     }
 

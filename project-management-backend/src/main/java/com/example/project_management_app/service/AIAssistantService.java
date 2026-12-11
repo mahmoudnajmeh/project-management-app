@@ -12,6 +12,7 @@ import org.springframework.http.*;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.*;
@@ -340,7 +341,15 @@ public class AIAssistantService {
         body.put("messages", requestMessages);
         if (useTools) {
             body.put("tools", List.of(toolDefinition()));
-            body.put("tool_choice", retrieved ? "auto" : "required");
+            body.put("tool_choice", retrieved ? "auto" : Map.of(
+                    "type", "function", "function", Map.of("name", "query_application_data")));
+            if (!retrieved) {
+                requestMessages.add(Map.of("role", "system", "content",
+                        "Your next response must call query_application_data before answering. " +
+                        "Retrieve the current authorized context relevant to the question; for general planning questions, " +
+                        "query projects to establish the current context. An empty result is valid evidence. " +
+                        "Do not write a user-facing answer until the tool result has been returned."));
+            }
             body.put("parallel_tool_calls", false);
         }
         if (jsonOutput && !useTools) {
@@ -362,9 +371,21 @@ public class AIAssistantService {
             if (message.get("content") != null) answer.put("content", message.get("content"));
             if (message.get("tool_calls") != null) answer.put("tool_calls", message.get("tool_calls"));
             return answer;
+        } catch (RestClientResponseException e) {
+            logger.warn("AI provider request failed (status={}, code={})", e.getStatusCode().value(), providerErrorCode(e));
+            throw unavailable();
         } catch (RuntimeException e) {
             logger.warn("AI provider request failed ({})", e.getClass().getSimpleName());
             throw unavailable();
+        }
+    }
+
+    private String providerErrorCode(RestClientResponseException exception) {
+        try {
+            String code = objectMapper.readTree(exception.getResponseBodyAsString()).path("error").path("code").asText("");
+            return code.matches("[a-zA-Z0-9_]{1,64}") ? code : "unknown";
+        } catch (Exception ignored) {
+            return "unknown";
         }
     }
 
