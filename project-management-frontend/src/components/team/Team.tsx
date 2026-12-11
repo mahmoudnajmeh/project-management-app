@@ -684,10 +684,6 @@ const Team: React.FC = () => {
 
                     <div className="mt-6 pt-6 border-t border-gray-200 dark:border-gray-700">
                       <div className="flex justify-between">
-                        <div>
-                          <p className="text-sm text-gray-600 dark:text-gray-400">User ID</p>
-                          <p className="font-medium text-gray-900 dark:text-white">#{member.id}</p>
-                        </div>
                         <div className="text-right">
                           <p className="text-sm text-gray-600 dark:text-gray-400">Status</p>
                           <p className={`font-medium ${
@@ -1338,10 +1334,6 @@ const Team: React.FC = () => {
                 <div>
                   <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400">Account Information</h3>
                   <div className="mt-2 space-y-2">
-                    <div className="flex justify-between">
-                      <span className="text-gray-600 dark:text-gray-400">User ID:</span>
-                      <span className="font-medium text-gray-900 dark:text-white">#{selectedMember.id}</span>
-                    </div>
                     <div className="flex justify-between">
                       <span className="text-gray-600 dark:text-gray-400">Status:</span>
                       <span className={`font-medium ${
