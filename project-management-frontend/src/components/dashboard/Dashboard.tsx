@@ -236,11 +236,11 @@ const Dashboard: React.FC = () => {
                       key={project.id}
                       className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
                     >
-                      <div className="flex min-w-0 items-center space-x-4">
+                      <div className="flex min-w-0 items-center space-x-4 sm:max-lg:flex-1">
                         <div className="h-10 w-10 rounded-lg bg-primary-100 dark:bg-primary-900 flex items-center justify-center">
                           <Calendar className="h-5 w-5 text-primary-600 dark:text-primary-400" />
                         </div>
-                        <div className="flex-1">
+                        <div className="flex-1 sm:max-lg:min-w-0">
                           <h4 className="font-medium text-gray-900 dark:text-white">
                             {project.name || 'Unnamed Project'}
                           </h4>
@@ -249,8 +249,8 @@ const Dashboard: React.FC = () => {
                           </p>
                         </div>
                       </div>
-                      <div className={`flex min-w-0 items-center space-x-4${project.status === 'IN_PROGRESS' ? ' lg:shrink-0' : ''}`}>
-                        <span className={`px-3 py-1 rounded-full text-xs font-medium ${getStatusColor(project.status)}`}>
+                      <div className={`flex min-w-0 items-center space-x-4 sm:max-lg:shrink-0${project.status === 'IN_PROGRESS' ? ' lg:shrink-0' : ''}`}>
+                        <span className={`px-3 py-1 rounded-full text-xs font-medium sm:max-lg:whitespace-nowrap ${getStatusColor(project.status)}`}>
                           {formatStatus(project.status)}
                         </span>
                         <button className="p-1 hover:bg-gray-100 dark:hover:bg-gray-700 rounded">
