@@ -3,6 +3,7 @@ import { oneOf } from '../../utils/uiPreferences';
 import { getProfilePictureUrl } from '../../utils/profilePicture';
 import React, { useState, useEffect, useRef } from 'react';
 import FloatingPanel from '../common/FloatingPanel';
+import NotificationSoundUnlock from '../common/NotificationSoundUnlock';
 import { Menu, Bell, Search, Sun, Moon, User, CheckCheck, Trash2, X } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { useNotifications } from '../../hooks/useNotifications';
@@ -261,6 +262,7 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
             </div>
 
             <div className="flex shrink-0 items-center space-x-2">
+              <NotificationSoundUnlock />
               <button
                 onClick={toggleDarkMode}
                 className="p-2 rounded-md text-gray-500 hover:text-gray-600 dark:text-gray-400 dark:hover:text-gray-300"

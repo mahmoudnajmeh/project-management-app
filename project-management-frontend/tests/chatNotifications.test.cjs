@@ -18,6 +18,10 @@ function load(file, imports = {}) {
   return context.exports;
 }
 const model = load('utils/chatNotifications.ts');
+const sound = load('utils/notificationSound.ts', {
+  '../assets/projectflow-notification.wav?url': { __esModule: true, default: '/projectflow-notification.wav' },
+  './chatNotifications': model,
+});
 const message = (id, senderId, read = false) => ({ id, senderId, receiverId: 1, senderName: `User ${senderId}`, timestamp: '2026-12-10T12:00:00', content: `Message ${id}`, read });
 const persisted = (id, senderId, entityType = 'MESSAGE', entityId = id) => ({
   id, senderId, entityType, entityId, type: entityType === 'MESSAGE' ? 'MESSAGE' : `${entityType}_UPDATED`,
@@ -101,7 +105,7 @@ function hookFixture() {
   let chatCallbacks;
   let index = 0;
   let pending = [];
-  const slots = [], effects = new Map(), requests = [], reads = [];
+  const slots = [], effects = new Map(), requests = [], reads = [], sounds = [];
   const db = { notifications: [], messages: [], persistedCount: 0, chatCount: 0 };
   let deferredSnapshot = false;
   const deferred = [];
@@ -146,6 +150,11 @@ function hookFixture() {
     './useAuth': { useAuth: () => ({ user }) },
     './useChat': { useChat: options => { chatCallbacks = options; return { isConnected: connected, connectionVersion: version }; } },
     '../utils/chatNotifications': model,
+    '../utils/notificationSound': {
+      createNotificationSoundSession: id => sound.createNotificationSoundSession(id, {
+        play: async () => { sounds.push(id); }, dispose() {},
+      }),
+    },
     '../api/chat': { chatApi: {
       getUnreadMessages: id => request(`messages:${id}`, db.messages),
       getUnreadCount: id => request(`chat-count:${id}`, db.chatCount),
@@ -160,7 +169,7 @@ function hookFixture() {
     } },
   });
   return {
-    db, requests, reads,
+    db, requests, reads, sounds,
     render() { index = 0; pending = []; const result = useNotifications(); pending.forEach(effect => effect()); return result; },
     receive(event) { chatCallbacks.onNotification(event); },
     reconnect() { connected = true; version++; },
@@ -245,5 +254,54 @@ test('late snapshots from the previous authenticated user cannot populate the ne
   assert.equal(hook.notifications.length, 0);
   assert.equal(hook.unreadCount, 0);
   assert.ok(f.requests.includes('messages:2'));
+  f.unmount();
+});
+
+test('only new live incoming alerts sound once; snapshots, duplicates and control events remain silent', async () => {
+  const f = hookFixture();
+  Object.assign(f.db, { messages: [message(1, 7)], chatCount: 1 });
+  f.render(); await tick();
+  assert.deepEqual(f.sounds, []);
+  f.receive({ ...message(1, 7), type: 'NOTIFICATION' });
+  assert.deepEqual(f.sounds, []);
+  const incoming = { ...message(2, 7), type: 'NOTIFICATION' };
+  f.receive(incoming);
+  f.receive(incoming);
+  f.receive(persisted(77, 7, 'MESSAGE', 2));
+  f.receive({ type: 'UNREAD_COUNT', count: 2 });
+  f.receive({ type: 'UNREAD_COUNT_UPDATE', unreadCount: 2 });
+  f.receive({ ...message(3, 7, true), type: 'NOTIFICATION' });
+  f.receive({ ...message(4, 7), type: 'NOTIFICATION', receiverId: 99 });
+  f.receive({ ...message(5, 1), type: 'NOTIFICATION' });
+  assert.deepEqual(f.sounds, [1]);
+  f.receive(persisted(90, 8, 'TASK'));
+  assert.deepEqual(f.sounds, [1, 1]);
+  assert.ok(f.render().notifications.some(item => item.id === 90));
+  f.reconnect(); f.render(); await tick();
+  f.receive(incoming);
+  assert.deepEqual(f.sounds, [1, 1]);
+  f.receive({ type: 'CONVERSATION_READ', senderId: 7, receiverId: 1, timestamp: '2026-12-10T12:05:00' });
+  f.receive({ ...message(6, 7), type: 'NOTIFICATION' });
+  assert.deepEqual(f.sounds, [1, 1]);
+  const staleCallback = f.callbacks();
+  f.setUser({ id: 2 }); f.render(); await tick();
+  staleCallback.onNotification({ ...message(9, 7), type: 'NOTIFICATION' });
+  assert.deepEqual(f.sounds, [1, 1]);
+  f.unmount();
+});
+
+test('team invitation bell events use the same sound path and duplicate suppression', async () => {
+  const f = hookFixture();
+  f.render(); await tick();
+  const invitation = {
+    id: 101, type: 'TEAM_INVITATION', entityType: 'TEAM', entityId: 7,
+    senderId: 8, content: 'You were invited to a team', read: false,
+    timestamp: '2026-12-11T12:00:00',
+  };
+  f.receive(invitation);
+  f.receive(invitation);
+  f.receive({ type: 'UNREAD_COUNT_UPDATE', unreadCount: 1 });
+  assert.deepEqual(f.sounds, [1]);
+  assert.ok(f.render().notifications.some(item => item.id === 101));
   f.unmount();
 });

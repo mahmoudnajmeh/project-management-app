@@ -1,5 +1,6 @@
 import { usePersistentState } from '../../hooks/usePersistentState';
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { useProgressiveText } from '../../hooks/useProgressiveText';
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { Bot, Send, Loader2 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -31,13 +32,21 @@ const AIAssistant: React.FC = () => {
   const [pendingMessages, setPendingMessages] = useState<ChatMessage[]>([]);
   const [historyStatus, setHistoryStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [isLoading, setIsLoading] = useState(false);
+  const [isAsking, setIsAsking] = useState(false);
+  const [revealingMessage, setRevealingMessage] = useState<ChatMessage | null>(null);
+  const { text: visibleAnswer, isRevealing } = useProgressiveText(revealingMessage?.content ?? null, revealingMessage);
   const busyRef = useRef(false);
+  const openRef = useRef(isOpen);
+  openRef.current = isOpen;
   const { error, success } = useToast();
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const chatRef = useRef<HTMLDivElement>(null);
+  const followBottomRef = useRef(true);
 
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, isOpen]);
+  useLayoutEffect(() => {
+    if (isOpen && followBottomRef.current && chatRef.current) {
+      chatRef.current.scrollTop = chatRef.current.scrollHeight;
+    }
+  }, [messages, isOpen, visibleAnswer, isAsking, isLoading, pendingMessages.length]);
 
   const loadHistory = useCallback(async () => {
     if (busyRef.current) return;
@@ -52,6 +61,8 @@ const AIAssistant: React.FC = () => {
         : null;
       setConversations(sorted);
       setActiveConversation(restored);
+      setRevealingMessage(null);
+      followBottomRef.current = true;
       setMessages(restored?.messages ?? []);
       setHistoryStatus('ready');
     } catch (err) {
@@ -98,6 +109,8 @@ const AIAssistant: React.FC = () => {
 
   const selectConversation = async (id: string) => {
     if (busyRef.current || pendingMessages.length > 0) return;
+    setRevealingMessage(null);
+    followBottomRef.current = true;
     if (!id) {
       setActiveConversation(null);
       setMessages([]);
@@ -127,17 +140,21 @@ const AIAssistant: React.FC = () => {
 
     busyRef.current = true;
     setIsLoading(true);
+    setIsAsking(true);
     const currentQuestion = question;
+    const userMessage: ChatMessage = { role: 'USER', content: currentQuestion, createdAt: new Date().toISOString() };
+    followBottomRef.current = true;
+    setRevealingMessage(null);
+    setMessages(previous => [...previous, userMessage]);
     setQuestion('');
 
     try {
       const response = await api.post('/ai/ask', { question: currentQuestion });
-      const createdAt = new Date().toISOString();
-      const newMessages: ChatMessage[] = [
-        { role: 'USER', content: currentQuestion, createdAt },
-        { role: 'ASSISTANT', content: response.data.answer, createdAt },
-      ];
-      setMessages(prev => [...prev, ...newMessages]);
+      const assistantMessage: ChatMessage = { role: 'ASSISTANT', content: response.data.answer, createdAt: new Date().toISOString() };
+      const newMessages = [userMessage, assistantMessage];
+      setIsAsking(false);
+      setMessages(previous => [...previous, assistantMessage]);
+      setRevealingMessage(openRef.current ? assistantMessage : null);
       setPendingMessages(newMessages);
       success('Got response from AI assistant!');
       try {
@@ -149,9 +166,11 @@ const AIAssistant: React.FC = () => {
     } catch (err) {
       console.error('AI error:', err);
       error('Failed to get AI response');
+      setMessages(previous => previous.filter(message => message !== userMessage));
       setQuestion(currentQuestion);
     } finally {
       busyRef.current = false;
+      setIsAsking(false);
       setIsLoading(false);
     }
   };
@@ -166,6 +185,8 @@ const AIAssistant: React.FC = () => {
         : '/ai/conversations');
       setConversations(prev => currentOnly ? prev.filter(conv => conv.id !== activeConversation?.id) : []);
       setActiveConversation(null);
+      setRevealingMessage(null);
+      followBottomRef.current = true;
       setMessages([]);
       setPendingMessages([]);
       success(currentOnly ? 'Conversation deleted' : 'Conversation history cleared');
@@ -180,9 +201,10 @@ const AIAssistant: React.FC = () => {
 
   return (
     <>
-      {/* Floating button */}
       <button
+        aria-label="Open AI Assistant"
         onClick={() => {
+          followBottomRef.current = true;
           setIsOpen(true);
           if (historyStatus === 'idle' || historyStatus === 'error') void loadHistory();
         }}
@@ -193,7 +215,7 @@ const AIAssistant: React.FC = () => {
 
       <Modal
         isOpen={isOpen}
-        onClose={() => setIsOpen(false)}
+        onClose={() => { setIsOpen(false); setRevealingMessage(null); }}
         title="AI Assistant"
         size="lg"
       >
@@ -234,7 +256,13 @@ const AIAssistant: React.FC = () => {
               <Button variant="ghost" size="sm" onClick={() => void retrySave()}>Retry save</Button>
             </div>
           )}
-          <div role="log" aria-label="AI conversation" className="flex-1 overflow-y-auto space-y-4 min-h-0">
+          <div ref={chatRef} role="log" aria-label="AI conversation" tabIndex={0}
+            onScroll={event => {
+              const panel = event.currentTarget;
+              followBottomRef.current = panel.scrollHeight - panel.clientHeight - panel.scrollTop <= 64;
+            }}
+            style={{ overflowAnchor: 'none' }}
+            className="flex-1 overflow-y-auto overscroll-contain space-y-4 min-h-0">
             {messages.length === 0 ? (
               <div className="text-center py-8 text-gray-500 dark:text-gray-400">
                 <Bot className="h-12 w-12 mx-auto mb-2 opacity-50" />
@@ -242,7 +270,9 @@ const AIAssistant: React.FC = () => {
               </div>
             ) : (
               messages.map((message, index) => (
-                <div key={index} className={message.role === 'USER'
+                <div key={index} role="article" aria-label={message.role === 'USER' ? 'Your message' : 'Assistant message'}
+                  aria-busy={message === revealingMessage && isRevealing}
+                  className={message.role === 'USER'
                   ? 'bg-gray-100 dark:bg-gray-800 rounded-lg p-3'
                   : 'bg-blue-50 dark:bg-blue-900/20 rounded-lg p-3 ml-4'}>
                   <div className="flex items-start space-x-2">
@@ -267,7 +297,7 @@ const AIAssistant: React.FC = () => {
                           <ReactMarkdown remarkPlugins={[remarkGfm]} components={{
                             table: ({ children }) => <div className="overflow-x-auto"><table className="my-2 w-full border-collapse">{children}</table></div>,
                           }}>
-                            {message.content}
+                            {message === revealingMessage ? visibleAnswer : message.content}
                           </ReactMarkdown>
                         </div>
                       )}
@@ -276,25 +306,22 @@ const AIAssistant: React.FC = () => {
                 </div>
               ))
             )}
-            <div ref={messagesEndRef} />
-          </div>
-
-          {/* Loading indicator */}
-          {isLoading && (
-            <div className="bg-blue-50 dark:bg-blue-900/20 rounded-lg p-3 ml-4">
-              <div className="flex items-start space-x-2">
-                <Bot className="h-5 w-5 text-primary-600 animate-pulse" />
-                <div className="flex-1">
-                  <p className="text-sm text-gray-600 dark:text-gray-400">Thinking...</p>
+            {isAsking && (
+              <div role="status" aria-label="AI assistant is thinking" className="bg-blue-50 dark:bg-blue-900/20 rounded-lg p-3 ml-4">
+                <div className="flex items-start space-x-2">
+                  <Bot className="h-5 w-5 text-primary-600 animate-pulse" />
+                  <div className="flex-1">
+                    <p className="text-sm text-gray-600 dark:text-gray-400">Thinking...</p>
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
 
-          {/* Input area */}
           <div className="space-y-2 flex-shrink-0 border-t border-gray-200 dark:border-gray-700 pt-4">
             <div className="flex space-x-2">
               <textarea
+                aria-label="Question for AI assistant"
                 value={question}
                 onChange={(e) => setQuestion(e.target.value)}
                 placeholder="Ask a question..."
@@ -308,6 +335,7 @@ const AIAssistant: React.FC = () => {
                 }}
               />
               <Button
+                aria-label="Send question"
                 onClick={handleAsk}
                 disabled={isLoading || historyStatus !== 'ready' || pendingMessages.length > 0 || !question.trim()}
                 className="self-end"

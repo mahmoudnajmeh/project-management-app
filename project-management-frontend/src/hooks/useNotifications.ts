@@ -3,6 +3,7 @@ import { useAuth } from './useAuth';
 import { useChat } from './useChat';
 import { chatApi } from '../api/chat';
 import { notificationApi } from '../api/notifications';
+import { createNotificationSoundSession } from '../utils/notificationSound';
 import {
   emptyNotifications, isChatNotification, notificationBadgeCount, notificationKey,
   notificationSnapshot, receiveNotification, type ChatNotification,
@@ -18,6 +19,17 @@ export const useNotifications = () => {
   latestUserId.current = userId;
   const fetching = useRef(false);
   const rerun = useRef(false);
+  const soundSession = useRef<ReturnType<typeof createNotificationSoundSession> | null>(null);
+
+  useEffect(() => {
+    if (!userId) return;
+    const session = createNotificationSoundSession(userId);
+    soundSession.current = session;
+    return () => {
+      session.dispose();
+      if (soundSession.current === session) soundSession.current = null;
+    };
+  }, [userId]);
 
   const reconcile = useCallback(async () => {
     if (!userId || latestUserId.current !== userId) return;
@@ -35,6 +47,7 @@ export const useNotifications = () => {
         if (request !== generation.current || latestUserId.current !== userId) return;
         if (revision !== eventRevision.current) { rerun.current = true; continue; }
         const snapshot = notificationSnapshot(persisted.data || [], messages.data || [], persistedCount.data || 0, chatCount.data || 0);
+        soundSession.current?.remember(snapshot.notifications);
         setState(previous => ({ ...snapshot, readThrough: previous.readThrough }));
       } while (rerun.current);
     } catch (error) {
@@ -46,9 +59,10 @@ export const useNotifications = () => {
 
   const { isConnected, connectionVersion } = useChat({
     onNotification: event => {
-      if (!userId) return;
+      if (!userId || latestUserId.current !== userId) return;
       eventRevision.current++;
       setState(previous => receiveNotification(previous, event, userId));
+      if (soundSession.current?.userId === userId) soundSession.current.receive(event);
     },
   });
 

@@ -1,5 +1,6 @@
 import { usePersistentState } from '../hooks/usePersistentState';
 import { oneOf, readSavedSetting } from '../utils/uiPreferences';
+import { readSoundSettings, saveSoundSettings } from '../utils/notificationSound';
 import React, { useState } from 'react';
 import { 
   Bell, Globe, Users, Shield, ChevronRight, Download, Database, Lock
@@ -34,10 +35,7 @@ const Settings: React.FC = () => {
     allowTagging: true,
   }));
 
-  const [sound, setSound] = useState(() => readSavedSetting('sound', {
-    enabled: true,
-    volume: 70,
-  }));
+  const [sound, setSound] = useState(readSoundSettings);
 
   const [workingHours, setWorkingHours] = useState(() => readSavedSetting('workingHours', {
     enabled: false,
@@ -60,6 +58,7 @@ const Settings: React.FC = () => {
 
   const handleSaveNotifications = () => {
     localStorage.setItem('notificationSettings', JSON.stringify(notifications));
+    saveSoundSettings(sound);
     success('Notification settings saved');
   };
 
@@ -73,7 +72,6 @@ const Settings: React.FC = () => {
     localStorage.setItem('dateFormat', dateFormat);
     localStorage.setItem('firstDayOfWeek', firstDayOfWeek);
     localStorage.setItem('workingHours', JSON.stringify(workingHours));
-    localStorage.setItem('sound', JSON.stringify(sound));
     success('Preferences saved');
   };
 
@@ -108,7 +106,6 @@ const Settings: React.FC = () => {
       </div>
 
       <div className="flex flex-col lg:flex-row gap-6">
-        {/* Sidebar */}
         <div className="lg:w-64 space-y-1">
           {tabs.map(tab => {
             if (tab.adminOnly && user?.role !== 'ROLE_ADMIN') return null;
@@ -135,9 +132,7 @@ const Settings: React.FC = () => {
           })}
         </div>
 
-        {/* Content */}
         <div className="flex-1">
-          {/* Notifications Tab */}
           {activeTab === 'notifications' && (
             <Card>
               <CardHeader title="Notification Settings" />
@@ -246,6 +241,7 @@ const Settings: React.FC = () => {
                         </label>
                         <input
                           type="range"
+                          aria-label="Notification volume"
                           min="0"
                           max="100"
                           value={sound.volume}
@@ -267,7 +263,6 @@ const Settings: React.FC = () => {
             </Card>
           )}
 
-          {/* Privacy Tab */}
           {activeTab === 'privacy' && (
             <Card>
               <CardHeader title="Privacy Settings" />
@@ -339,7 +334,6 @@ const Settings: React.FC = () => {
             </Card>
           )}
 
-          {/* Preferences Tab */}
           {activeTab === 'preferences' && (
             <Card>
               <CardHeader title="Preferences" />
@@ -478,7 +472,6 @@ const Settings: React.FC = () => {
             </Card>
           )}
 
-          {/* Team Settings Tab (Admin only) */}
           {activeTab === 'team' && user?.role === 'ROLE_ADMIN' && (
             <Card>
               <CardHeader title="Team Settings" />
