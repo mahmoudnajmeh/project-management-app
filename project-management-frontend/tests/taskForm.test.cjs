@@ -8,7 +8,7 @@ const ts = require('typescript');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
 function fixture(task) {
-  const projects = [{ id: 42, name: 'Accessible project' }, { id: 43, name: 'Other project' }];
+  const projects = [{ id: 42, name: 'Accessible project', createdBy: { id: 1 } }, { id: 43, name: 'Other project', createdBy: { id: 1 } }];
   const requests = [];
   const pending = new Map();
   const cache = new Map();
@@ -194,4 +194,25 @@ test('editing keeps the existing task project and assignee', async () => {
   const saving = f.tree.props.onSubmit(); f.finishSave(); await saving;
   assert.equal(f.saves[0][0], 'update');
   assert.equal(f.saves[0][1].id, 77);
+});
+
+
+test('team members cannot create or reassign tasks in another owner project', async () => {
+  const f = fixture();
+  f.setProjects([{ id: 42, name: 'Team project', createdBy: { id: 2 } }]);
+  f.render();
+  f.values.projectId = '42'; f.render();
+  assert.equal(f.requests.length, 0);
+  assert.equal(submit(f).props.disabled, true);
+  await f.tree.props.onSubmit();
+  assert.equal(f.saves.length, 0);
+
+  const existing = fixture({ id: 77, title: 'Existing', description: 'Details', project: { id: 42, name: 'Team project' }, assignedUser: user(1), priority: 'HIGH' });
+  existing.setProjects([{ id: 42, name: 'Team project', createdBy: { id: 2 } }]);
+  existing.render(); await existing.resolveUsers(42, [user(1), user(7)]); existing.render();
+  const assignee = nodes(existing.tree).find(node => node.type === 'select' && node.props.name === 'assignedUserId');
+  assert.equal(assignee.props.disabled, true);
+  existing.values.assignedUserId = '7';
+  await existing.tree.props.onSubmit();
+  assert.equal(existing.saves.length, 0);
 });

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { useAuth } from '../../hooks/useAuth';
 import { projectsApi } from '../../api/projects';
 import { useToast } from '../../hooks/useToast';
 import Card from '../common/Card';
@@ -11,6 +12,7 @@ import { ChevronLeft } from 'lucide-react';
 const EditProject: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const { success, error } = useToast();
   const [project, setProject] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -82,6 +84,10 @@ const EditProject: React.FC = () => {
         </Card>
       </div>
     );
+  }
+
+  if (!user || project.createdBy?.id !== user.id) {
+    return <p role="alert" className="text-gray-600 dark:text-gray-400">Only the project owner can edit this project.</p>;
   }
 
   return (

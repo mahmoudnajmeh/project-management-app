@@ -2,6 +2,15 @@ import api from '.';
 import type { Project, ProjectCreateRequest, ProjectUpdateRequest } from '../types/project';
 
 export const projectsApi = {
+  getMembers: (projectId: number) =>
+    api.get<Project['createdBy'][]>(`/projects/${projectId}/members`),
+
+  associateTeam: (projectId: number, teamId: number) =>
+    api.put<Project>(`/projects/${projectId}/team/${teamId}`),
+
+  detachTeam: (projectId: number) =>
+    api.delete<Project>(`/projects/${projectId}/team`),
+
   getById: (id: number) => 
     api.get<Project>(`/projects/${id}`),
     

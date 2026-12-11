@@ -1,4 +1,5 @@
 import { getReturnPage } from '../../utils/navigation';
+import { hasTeamInvitation } from '../../utils/teamInvitation';
 import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 
@@ -19,7 +20,7 @@ const OAuth2Redirect: React.FC = () => {
           return;
         }
         // A full navigation lets the existing AuthProvider read the saved token.
-        window.location.replace(getReturnPage());
+        window.location.replace(hasTeamInvitation() ? '/team' : getReturnPage());
       } catch (err) {
         console.error('OAuth2 redirect failed:', err);
         setError('Could not complete authentication. Please try again.');

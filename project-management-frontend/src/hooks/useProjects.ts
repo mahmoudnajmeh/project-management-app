@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { projectsApi } from '../api/projects';
 import type { Project, ProjectCreateRequest, ProjectUpdateRequest } from '../types/project';
 import { useToast } from './useToast';
+import { getApiError } from '../utils/apiError';
 
 export const useProjects = () => {
   const queryClient = useQueryClient();
@@ -42,13 +43,26 @@ export const useProjects = () => {
       toast.success('Project created successfully!');
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.error || 'Failed to create project');
+      toast.error(getApiError(error, 'Failed to create project'));
     },
   });
 
   const updateProjectMutation = useMutation({
-    mutationFn: ({ id, data }: { id: number; data: ProjectUpdateRequest }) =>
-      projectsApi.update(id, data).then(res => res.data),
+    mutationFn: async ({ id, data }: { id: number; data: ProjectUpdateRequest }) => {
+      const { teamId, ...details } = data;
+      const response = await projectsApi.update(id, details);
+      if (teamId === undefined) return response.data;
+      const teamResponse = teamId === null
+        ? await projectsApi.detachTeam(id)
+        : await projectsApi.associateTeam(id, teamId);
+      return teamResponse.data;
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['projects'] });
+      queryClient.invalidateQueries({ queryKey: ['my-projects'] });
+      queryClient.invalidateQueries({ queryKey: ['project-members'] });
+      queryClient.invalidateQueries({ queryKey: ['project-assignees'] });
+    },
     onSuccess: (updatedProject) => {
       queryClient.setQueryData(['projects'], (old: Project[] = []) =>
         old.map(project => project.id === updatedProject.id ? updatedProject : project)
@@ -59,7 +73,7 @@ export const useProjects = () => {
       toast.success('Project updated successfully!');
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.error || 'Failed to update project');
+      toast.error(getApiError(error, 'Failed to update project'));
     },
   });
 
@@ -85,8 +99,11 @@ export const useProjects = () => {
     isLoading: projectsQuery.isLoading || myProjectsQuery.isLoading,
     error: projectsQuery.error || myProjectsQuery.error,
     createProject: createProjectMutation.mutate,
+    createProjectAsync: createProjectMutation.mutateAsync,
     updateProject: updateProjectMutation.mutate,
+    updateProjectAsync: updateProjectMutation.mutateAsync,
     deleteProject: deleteProjectMutation.mutate,
+    deleteProjectAsync: deleteProjectMutation.mutateAsync,
     isCreating: createProjectMutation.isPending,
     isUpdating: updateProjectMutation.isPending,
     isDeleting: deleteProjectMutation.isPending,

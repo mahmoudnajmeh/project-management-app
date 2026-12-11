@@ -3,6 +3,8 @@ import type { Task } from './task';
 export type ProjectStatus = 'PLANNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
 
 export interface Project {
+  team?: { id: number; name: string } | null;
+  teamId?: number | null;
   id: number;
   name: string;
   description: string;
@@ -21,6 +23,7 @@ export interface Project {
 }
 
 export interface ProjectCreateRequest {
+  teamId?: number;
   name: string;
   description: string;
   startDate?: string;
@@ -28,6 +31,7 @@ export interface ProjectCreateRequest {
 }
 
 export interface ProjectUpdateRequest {
+  teamId?: number | null;
   name?: string;
   description?: string;
   status?: ProjectStatus;

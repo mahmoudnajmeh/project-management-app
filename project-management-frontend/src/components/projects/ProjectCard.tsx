@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { Calendar, FolderKanban, MoreVertical, CheckCircle, Trash2 } from 'lucide-react';
 import type { Project } from '../../types/project';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../../hooks/useAuth';
 import { useProjects } from '../../hooks/useProjects';
 import { useTasks } from '../../hooks/useTasks';
 import { useToast } from '../../hooks/useToast';
@@ -17,7 +18,9 @@ interface ProjectCardProps {
 
 const ProjectCard: React.FC<ProjectCardProps> = ({ project, viewMode = 'grid' }) => {
   const navigate = useNavigate();
-  const { deleteProject } = useProjects();
+  const { deleteProjectAsync } = useProjects();
+  const { user } = useAuth();
+  const isOwner = !!user && project.createdBy?.id === user.id;
   const { tasks: allTasks } = useTasks();
   const { success, error } = useToast();
   const [showActions, setShowActions] = useState(false);
@@ -46,13 +49,14 @@ const ProjectCard: React.FC<ProjectCardProps> = ({ project, viewMode = 'grid' })
   };
 
   const handleDeleteConfirm = () => {
-    setIsConfirmDeleteModalOpen(true);
+    if (isOwner) setIsConfirmDeleteModalOpen(true);
   };
 
   const handleDelete = async () => {
+    if (!isOwner) return;
     setIsDeleting(true);
     try {
-      await deleteProject(project.id);
+      await deleteProjectAsync(project.id);
       success('Project deleted successfully');
       setIsConfirmDeleteModalOpen(false);
     } catch (err: any) {
@@ -172,6 +176,7 @@ const ProjectCard: React.FC<ProjectCardProps> = ({ project, viewMode = 'grid' })
                     >
                       View Details
                     </button>
+                    {isOwner && <>
                     <button
                       onClick={() => navigate(`/projects/${project.id}/edit`)}
                       className="block w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
@@ -184,6 +189,7 @@ const ProjectCard: React.FC<ProjectCardProps> = ({ project, viewMode = 'grid' })
                     >
                       Delete Project
                     </button>
+                    </>}
                   </div>
                 </div>
               )}
@@ -260,6 +266,7 @@ const ProjectCard: React.FC<ProjectCardProps> = ({ project, viewMode = 'grid' })
                     >
                       View Details
                     </button>
+                    {isOwner && <>
                     <button
                       onClick={() => navigate(`/projects/${project.id}/edit`)}
                       className="block w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
@@ -272,6 +279,7 @@ const ProjectCard: React.FC<ProjectCardProps> = ({ project, viewMode = 'grid' })
                     >
                       Delete Project
                     </button>
+                    </>}
                   </div>
                 </div>
               )}

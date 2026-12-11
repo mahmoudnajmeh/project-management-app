@@ -3,8 +3,9 @@ import { oneOf } from '../../utils/uiPreferences';
 import { getProfilePictureUrl } from '../../utils/profilePicture';
 import React, { useState, useEffect } from 'react';
 import { Search, Filter, UserPlus, Mail as MailIcon, Users, Calendar, Shield, CheckSquare, Trash2, Edit, Camera, X } from 'lucide-react';
-import { usersApi } from '../../api/users';
-import { tasksApi } from '../../api/tasks';
+import TeamInvitations from './TeamInvitations';
+import { getApiError } from '../../utils/apiError';
+import TaskForm from '../tasks/TaskForm';
 import { teamsApi } from '../../api/teams';
 import { useToast } from '../../hooks/useToast';
 import Button from '../common/Button';
@@ -55,14 +56,10 @@ const Team: React.FC = () => {
   const [selectedMember, setSelectedMember] = useState<TeamMember | null>(null);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [isAssignTaskModalOpen, setIsAssignTaskModalOpen] = useState(false);
-  const [taskTitle, setTaskTitle] = useState('');
-  const [taskDescription, setTaskDescription] = useState('');
-  const [taskPriority, setTaskPriority] = useState('MEDIUM');
-  const [taskDueDate, setTaskDueDate] = useState('');
-  const [isCreatingTask, setIsCreatingTask] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
   const [isSendingInvite, setIsSendingInvite] = useState(false);
-  const [inviteRole, setInviteRole] = useState('ROLE_USER');
+  const [inviteTeamId, setInviteTeamId] = useState('');
+  const [inviteError, setInviteError] = useState('');
   const { error, success } = useToast();
   const { user: currentUser } = useAuth();
   const [chatModalOpen, setChatModalOpen] = useState(false);
@@ -84,10 +81,6 @@ const Team: React.FC = () => {
   
   const [activeTab, setActiveTab] = usePersistentState<'members' | 'teams'>('team.tab', 'members', oneOf(['members', 'teams']));
 
-  const [isAddToTeamModalOpen, setIsAddToTeamModalOpen] = useState(false);
-  const [selectedTeamForAdd, setSelectedTeamForAdd] = useState<Team | null>(null);
-  const [availableMembers, setAvailableMembers] = useState<TeamMember[]>([]);
-
   const [isUploadPhotoModalOpen, setIsUploadPhotoModalOpen] = useState(false);
   const [selectedTeamForPhoto, setSelectedTeamForPhoto] = useState<Team | null>(null);
   const [teamPhotoFile, setTeamPhotoFile] = useState<File | null>(null);
@@ -95,11 +88,10 @@ const Team: React.FC = () => {
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
 
   const handleOpenAddToTeamModal = (team: Team) => {
-    const teamMemberIds = team.members?.map(m => m.id) || [];
-    const available = teamMembers.filter(member => !teamMemberIds.includes(member.id));
-    setAvailableMembers(available);
-    setSelectedTeamForAdd(team);
-    setIsAddToTeamModalOpen(true);
+    setInviteTeamId(String(team.id));
+    setInviteEmail('');
+    setInviteError('');
+    setIsAddMemberModalOpen(true);
   };
 
   const handleOpenEditTeamModal = (team: Team) => {
@@ -255,43 +247,22 @@ const Team: React.FC = () => {
     return `Last seen ${lastActive}`;
   };
 
-  const handleSendInvite = async () => {
-    if (!inviteEmail.trim()) {
-      error('Email address is required');
+  const handleSendInvite = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (isSendingInvite) return;
+    if (!teams.some(team => team.id === Number(inviteTeamId) && team.createdBy?.id === currentUser?.id)) {
+      setInviteError('Select a team you own');
       return;
     }
-
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(inviteEmail)) {
-      error('Please enter a valid email address');
-      return;
-    }
-
     try {
       setIsSendingInvite(true);
-      
-      const inviteData = {
-        email: inviteEmail,
-        role: inviteRole,
-      };
-      
-      await usersApi.sendInvite(inviteData);
-      
-      success(`Invitation sent to ${inviteEmail} successfully!`);
+      setInviteError('');
+      await teamsApi.inviteMember(Number(inviteTeamId), inviteEmail.trim());
+      success(`Invitation sent to ${inviteEmail.trim()} successfully!`);
       setInviteEmail('');
-      setInviteRole('ROLE_USER');
       setIsAddMemberModalOpen(false);
-      
-    } catch (err: any) {
-      console.error('Error sending invite:', err);
-      
-      if (err.response?.status === 400) {
-        error(err.response?.data?.error || 'Failed to send invitation');
-      } else if (err.response?.status === 409) {
-        error('User with this email already exists');
-      } else {
-        error('Failed to send invitation');
-      }
+    } catch (err) {
+      setInviteError(getApiError(err, 'Failed to send invitation'));
     } finally {
       setIsSendingInvite(false);
     }
@@ -305,7 +276,7 @@ const Team: React.FC = () => {
 
     try {
       setIsCreatingTeam(true);
-      const response = await teamsApi.createTeam({
+      await teamsApi.createTeam({
         name: newTeamName,
         description: newTeamDescription
       });
@@ -382,28 +353,6 @@ const Team: React.FC = () => {
     }
   };
 
-  const handleAddToTeam = async (teamId: number, userId: number) => {
-    try {
-      await teamsApi.addMember(teamId, userId);
-      success('Member added to team successfully!');
-      
-      if (selectedTeam && selectedTeam.id === teamId) {
-        const response = await teamsApi.getTeamMembers(teamId);
-        setSelectedTeam({
-          ...selectedTeam,
-          members: response.data
-        });
-      }
-      
-      await fetchMyTeams();
-      
-      setIsAddToTeamModalOpen(false);
-      setSelectedTeamForAdd(null);
-    } catch (err: any) {
-      error(err.response?.data?.error || 'Failed to add member to team');
-    }
-  };
-
   const handleRemoveFromTeam = async (teamId: number, userId: number) => {
     try {
       await teamsApi.removeMember(teamId, userId);
@@ -435,13 +384,6 @@ const Team: React.FC = () => {
     { value: 'offline', label: 'Offline' }
   ];
 
-  const priorityOptions = [
-    { value: 'LOW', label: 'Low' },
-    { value: 'MEDIUM', label: 'Medium' },
-    { value: 'HIGH', label: 'High' },
-    { value: 'URGENT', label: 'Urgent' }
-  ];
-
   const filteredMembers = teamMembers.filter((member) => {
     const fullName = `${member.firstName} ${member.lastName}`.toLowerCase();
     const matchesSearch = fullName.includes(searchQuery.toLowerCase()) ||
@@ -460,21 +402,6 @@ const Team: React.FC = () => {
     return `${firstName?.[0] || ''}${lastName?.[0] || ''}`.toUpperCase() || 'U';
   };
 
-
-  const getTeamPhotoUrl = (team: Team) => {
-    console.log('Team photo data:', {
-      id: team.id,
-      teamPhotoFileName: team.teamPhotoFileName,
-      teamPhotoUrl: team.teamPhotoUrl
-    });
-    
-    if (team.teamPhotoFileName) {
-      const url = `/api/teams/${team.id}/photo?t=${Date.now()}`;
-      console.log('Generated team photo URL:', url);
-      return url;
-    }
-    return null;
-  };
 
   const formatRole = (role: string) => {
     return role.replace('ROLE_', '');
@@ -510,49 +437,6 @@ const Team: React.FC = () => {
 
   const handleCloseAssignTaskModal = () => {
     setIsAssignTaskModalOpen(false);
-    setTaskTitle('');
-    setTaskDescription('');
-    setTaskPriority('MEDIUM');
-    setTaskDueDate('');
-  };
-
-  const handleCreateTask = async () => {
-    if (!selectedMember) return;
-    
-    if (!taskTitle.trim()) {
-      error('Task title is required');
-      return;
-    }
-
-    if (!taskDescription.trim()) {
-      error('Task description is required');
-      return;
-    }
-
-    try {
-      setIsCreatingTask(true);
-      
-      const taskData = {
-        title: taskTitle,
-        description: taskDescription,
-        projectId: 1,
-        assignedUserId: selectedMember.id,
-        priority: taskPriority as any,
-        dueDate: taskDueDate ? `${taskDueDate}T23:59:59` : undefined,
-      };
-
-      await tasksApi.create(taskData);
-      
-      success(`Task assigned to ${selectedMember.firstName} ${selectedMember.lastName} successfully!`);
-      
-      handleCloseAssignTaskModal();
-      handleCloseProfileModal();
-    } catch (err: any) {
-      console.error('Error creating task:', err);
-      error(err.response?.data?.error || 'Failed to assign task');
-    } finally {
-      setIsCreatingTask(false);
-    }
   };
 
   const stats = {
@@ -865,27 +749,20 @@ const Team: React.FC = () => {
           ) : (
             teams.map((team) => {
               const creatorProfilePic = getProfilePictureUrl(team.createdBy);
-              const teamPhotoUrl = getTeamPhotoUrl(team);
               const isCreator = team.createdBy?.id === currentUser?.id;
               
               return (
                 <Card key={team.id} hover>
                   <div className="p-6">
                     <div className="flex items-start justify-between mb-4">
-                      <div className="flex items-center space-x-3">
-                        <div className="relative group">
-                          <TeamPhoto 
+                      <div className="flex items-center space-x-3 min-w-0">
+                        <div className="relative group shrink-0">
+                          <TeamPhoto
+                            key={team.teamPhotoFileName || team.id}
                             teamId={team.id} 
                             alt={team.name} 
                             className="h-12 w-12 rounded-lg object-cover"
                           />
-                          <div
-                            className={`h-12 w-12 rounded-lg bg-gradient-to-br from-primary-500 to-primary-700 flex items-center justify-center ${
-                              teamPhotoUrl ? 'hidden' : 'flex'
-                            }`}
-                          >
-                            <Users className="h-6 w-6 text-white" />
-                          </div>
                           {isCreator && (
                             <button
                               onClick={() => handleOpenUploadPhotoModal(team)}
@@ -990,76 +867,36 @@ const Team: React.FC = () => {
         </div>
       )}
 
+      <TeamInvitations teams={teams} onAccepted={async () => {
+        await Promise.all([fetchMyTeams(), fetchTeamMembers()]);
+      }} />
+
       <Modal
         isOpen={isAddMemberModalOpen}
         onClose={() => setIsAddMemberModalOpen(false)}
-        title={selectedTeam ? `Add Member to ${selectedTeam.name}` : "Invite Team Member"}
+        title="Invite Team Member"
         size="md"
       >
-        <div className="space-y-6">
+        <form onSubmit={handleSendInvite} className="space-y-6">
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-              Email Address
-            </label>
-            <Input
-              type="email"
-              value={inviteEmail}
-              onChange={(e) => setInviteEmail(e.target.value)}
-              placeholder="Enter email address"
-              leftIcon={<MailIcon className="h-4 w-4 text-gray-400" />}
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-              Role
-            </label>
-            <select
-              value={inviteRole}
-              onChange={(e) => setInviteRole(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent dark:bg-gray-800 dark:text-white transition-colors"
-            >
-              <option value="ROLE_USER">User</option>
-              <option value="ROLE_ADMIN">Admin</option>
+            <label htmlFor="invitation-team" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Team</label>
+            <select id="invitation-team" value={inviteTeamId} onChange={event => setInviteTeamId(event.target.value)} required
+              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg dark:bg-gray-800 dark:text-white">
+              <option value="">Select a team</option>
+              {teams.filter(team => team.createdBy?.id === currentUser?.id).map(team => (
+                <option key={team.id} value={team.id}>{team.name}</option>
+              ))}
             </select>
           </div>
-
-          {selectedTeam && (
-            <div className="bg-blue-50 dark:bg-blue-900/20 p-4 rounded-lg">
-              <p className="text-sm text-blue-700 dark:text-blue-300">
-                This user will be added to team "{selectedTeam.name}" after registration.
-              </p>
-            </div>
-          )}
-
-          <div className="bg-blue-50 dark:bg-blue-900/20 p-4 rounded-lg">
-            <p className="text-sm text-blue-700 dark:text-blue-300">
-              The invitation will be sent to the provided email address. The user will receive a link to register and join.
-            </p>
-          </div>
-
+          <Input label="Email Address" type="email" value={inviteEmail} onChange={event => setInviteEmail(event.target.value)}
+            placeholder="Enter email address" required leftIcon={<MailIcon className="h-4 w-4 text-gray-400" />} />
+          <p className="text-sm text-gray-600 dark:text-gray-400">Only registered application users can be invited. They can join after accepting the invitation sent to their email.</p>
+          {inviteError && <p role="alert" className="text-sm text-red-600 dark:text-red-400 whitespace-pre-line">{inviteError}</p>}
           <div className="flex justify-end space-x-3 pt-4">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => {
-                setIsAddMemberModalOpen(false);
-                setSelectedTeam(null);
-              }}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              onClick={handleSendInvite}
-              isLoading={isSendingInvite}
-              disabled={isSendingInvite}
-            >
-              <MailIcon className="h-4 w-4 mr-2" />
-              Send Invitation
-            </Button>
+            <Button type="button" variant="secondary" onClick={() => setIsAddMemberModalOpen(false)}>Cancel</Button>
+            <Button type="submit" isLoading={isSendingInvite} disabled={isSendingInvite}>Send Invitation</Button>
           </div>
-        </div>
+        </form>
       </Modal>
 
       <Modal
@@ -1426,97 +1263,6 @@ const Team: React.FC = () => {
       </Modal>
 
       <Modal
-        isOpen={isAddToTeamModalOpen}
-        onClose={() => {
-          setIsAddToTeamModalOpen(false);
-          setSelectedTeamForAdd(null);
-        }}
-        title={`Add Members to ${selectedTeamForAdd?.name}`}
-        size="lg"
-      >
-        <div className="space-y-4">
-          {availableMembers.length === 0 ? (
-            <div className="text-center py-8">
-              <Users className="h-12 w-12 mx-auto text-gray-400 mb-3" />
-              <p className="text-gray-600 dark:text-gray-400">No available members to add</p>
-              <p className="text-sm text-gray-500 dark:text-gray-500 mt-1">
-                All users are already members of this team
-              </p>
-            </div>
-          ) : (
-            <div className="divide-y divide-gray-200 dark:divide-gray-700 max-h-96 overflow-y-auto">
-              {availableMembers.map((member) => {
-                const profilePictureUrl = getProfilePictureUrl(member);
-                const isOnline = getUserStatus(member);
-                
-                return (
-                  <div key={member.id} className="py-3 flex items-center justify-between">
-                    <div className="flex items-center space-x-3">
-                      <div className="relative">
-                        {profilePictureUrl ? (
-                          <img
-                            src={profilePictureUrl}
-                            alt={member.username}
-                            className="h-10 w-10 rounded-full object-cover"
-                            onError={(e) => {
-                              e.currentTarget.style.display = 'none';
-                              const fallback = e.currentTarget.nextElementSibling as HTMLElement;
-                              if (fallback) fallback.style.display = 'flex';
-                            }}
-                          />
-                        ) : null}
-                        <div
-                          className={`h-10 w-10 rounded-full bg-gradient-to-br from-primary-500 to-primary-700 flex items-center justify-center ${
-                            profilePictureUrl ? 'hidden' : 'flex'
-                          }`}
-                        >
-                          <span className="text-sm font-bold text-white">
-                            {getInitials(member.firstName, member.lastName)}
-                          </span>
-                        </div>
-                        <div className={`absolute -bottom-1 -right-1 h-3 w-3 rounded-full border-2 border-white dark:border-gray-800 ${
-                          isOnline ? 'bg-green-500' : 'bg-gray-400'
-                        }`}></div>
-                      </div>
-                      <div>
-                        <p className="font-medium text-gray-900 dark:text-white">
-                          {member.firstName} {member.lastName}
-                        </p>
-                        <p className="text-sm text-gray-600 dark:text-gray-400">
-                          @{member.username} • {member.email}
-                        </p>
-                      </div>
-                    </div>
-                    
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      onClick={() => handleAddToTeam(selectedTeamForAdd!.id, member.id)}
-                    >
-                      <UserPlus className="h-4 w-4 mr-2" />
-                      Add to Team
-                    </Button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          
-          <div className="flex justify-end pt-4">
-            <Button
-              variant="secondary"
-              onClick={() => {
-                setIsAddToTeamModalOpen(false);
-                setSelectedTeamForAdd(null);
-              }}
-            >
-              Close
-            </Button>
-          </div>
-        </div>
-      </Modal>
-
-      <Modal
         isOpen={isProfileModalOpen}
         onClose={handleCloseProfileModal}
         title="Member Profile"
@@ -1659,125 +1405,10 @@ const Team: React.FC = () => {
         size="lg"
       >
         {selectedMember && (
-          <div className="space-y-6">
-            <div className="bg-blue-50 dark:bg-blue-900/20 p-4 rounded-lg">
-              <div className="flex items-center space-x-3">
-                {(() => {
-                  const profilePictureUrl = getProfilePictureUrl(selectedMember);
-                  const isOnline = getUserStatus(selectedMember);
-                  return (
-                    <div className="relative">
-                      {profilePictureUrl ? (
-                        <img
-                          src={profilePictureUrl}
-                          alt={selectedMember.username}
-                          className="h-10 w-10 rounded-full object-cover border-2 border-white dark:border-gray-800"
-                        />
-                      ) : (
-                        <div className="h-10 w-10 rounded-full bg-gradient-to-br from-primary-500 to-primary-700 flex items-center justify-center border-2 border-white dark:border-gray-800">
-                          <span className="text-sm font-bold text-white">
-                            {getInitials(selectedMember.firstName, selectedMember.lastName)}
-                          </span>
-                        </div>
-                      )}
-                      <div className={`absolute -bottom-1 -right-1 h-3 w-3 rounded-full border-2 border-white dark:border-gray-800 ${
-                        isOnline ? 'bg-green-500' : 'bg-gray-400'
-                      }`}></div>
-                    </div>
-                  );
-                })()}
-                <div>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">Assigning task to:</p>
-                  <p className="font-medium text-gray-900 dark:text-white">
-                    {selectedMember.firstName} {selectedMember.lastName}
-                  </p>
-                  <p className={`text-xs ${getUserStatus(selectedMember) ? 'text-green-600 dark:text-green-400' : 'text-gray-600 dark:text-gray-400'}`}>
-                    {getUserStatus(selectedMember) ? '● Online' : '● Offline'}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Task Title *
-                </label>
-                <Input
-                  type="text"
-                  value={taskTitle}
-                  onChange={(e) => setTaskTitle(e.target.value)}
-                  placeholder="Enter task title"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Description *
-                </label>
-                <textarea
-                  value={taskDescription}
-                  onChange={(e) => setTaskDescription(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent dark:bg-gray-800 dark:text-white transition-colors"
-                  rows={3}
-                  placeholder="Describe the task..."
-                  required
-                />
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                    Priority
-                  </label>
-                  <select
-                    value={taskPriority}
-                    onChange={(e) => setTaskPriority(e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent dark:bg-gray-800 dark:text-white"
-                  >
-                    {priorityOptions.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                    Due Date
-                  </label>
-                  <Input
-                    type="date"
-                    value={taskDueDate}
-                    onChange={(e) => setTaskDueDate(e.target.value)}
-                    leftIcon={<Calendar className="h-4 w-4 text-gray-400" />}
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="flex justify-end space-x-3 pt-4">
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={handleCloseAssignTaskModal}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                variant="primary"
-                onClick={handleCreateTask}
-                isLoading={isCreatingTask}
-                disabled={isCreatingTask}
-              >
-                <CheckSquare className="h-4 w-4 mr-2" />
-                Assign Task
-              </Button>
-            </div>
-          </div>
+          <TaskForm initialAssigneeId={selectedMember.id} onSuccess={() => {
+            handleCloseAssignTaskModal();
+            handleCloseProfileModal();
+          }} />
         )}
       </Modal>
 

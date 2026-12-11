@@ -48,7 +48,6 @@ const ChatModal: React.FC<ChatModalProps> = ({
   useBodyScrollLock(isOpen);
   const { error: showError } = useToast();
   const [message, setMessage] = useState('');
-  const [loading, setLoading] = useState(false);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [attachments, setAttachments] = useState<File[]>([]);
   const [uploadingFiles, setUploadingFiles] = useState(false);
@@ -62,16 +61,12 @@ const ChatModal: React.FC<ChatModalProps> = ({
     messages,
     sendMessage: sendChatMessage,
     sendTyping,
-    markAsRead,
     isConnected,
-    typingUsers
+    typingUsers,
+    isLoadingMessages: loading
   } = useChat({
     receiverId,
-    onMessageReceived: () => {
-      if (user) {
-        markAsRead();
-      }
-    }
+    conversationOpen: isOpen
   });
 
   const onDrop = useCallback((acceptedFiles: File[]) => {
@@ -83,19 +78,6 @@ const ChatModal: React.FC<ChatModalProps> = ({
     multiple: true,
     noClick: true
   });
-
-  useEffect(() => {
-    if (isOpen && receiverId && user) {
-      setLoading(true);
-      chatApi.getConversation(user.id, receiverId)
-        .then(() => {
-          setLoading(false);
-        })
-        .catch(() => {
-          setLoading(false);
-        });
-    }
-  }, [isOpen, receiverId, user]);
 
   useEffect(() => {
     scrollToBottom();
@@ -184,7 +166,7 @@ const ChatModal: React.FC<ChatModalProps> = ({
         }
       }
 
-      sendChatMessage({
+      const sent = await sendChatMessage({
         type: 'CHAT',
         content: fullContent,
         senderId: user.id,
@@ -193,6 +175,10 @@ const ChatModal: React.FC<ChatModalProps> = ({
         read: false
       });
 
+      if (!sent) {
+        showError('Message could not be sent. Please try again.');
+        return;
+      }
       setMessage('');
       setAttachments([]);
     } catch (error) {

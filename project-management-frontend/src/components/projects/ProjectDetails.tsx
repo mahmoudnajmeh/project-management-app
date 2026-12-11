@@ -4,6 +4,8 @@ import { getProfilePictureUrl } from '../../utils/profilePicture';
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Calendar, ChevronLeft, Edit, Trash2, CheckCircle, MoreVertical } from 'lucide-react';
+import { useAuth } from '../../hooks/useAuth';
+import { useQuery } from '@tanstack/react-query';
 import { projectsApi } from '../../api/projects';
 import { tasksApi } from '../../api/tasks';
 import { useToast } from '../../hooks/useToast';
@@ -15,6 +17,12 @@ import Modal from '../common/Modal';
 const ProjectDetails: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const membersQuery = useQuery({
+    queryKey: ['project-members', id],
+    enabled: !!id,
+    queryFn: async () => (await projectsApi.getMembers(Number(id))).data,
+  });
   const { success, error } = useToast();
   
   const [project, setProject] = useState<any>(null);
@@ -86,7 +94,7 @@ const ProjectDetails: React.FC = () => {
   };
 
   const handleDeleteProject = async () => {
-    if (!project) return;
+    if (!project || project.createdBy?.id !== user?.id) return;
 
     setIsDeleting(true);
     try {
@@ -214,36 +222,12 @@ const ProjectDetails: React.FC = () => {
 
   const tasksArray = Array.isArray(tasks) ? tasks : [];
 
-  const teamMembers = new Map();
-  
-  if (project.createdBy) {
-    teamMembers.set(project.createdBy.id, {
-      ...project.createdBy,
-      role: 'Project Owner',
-      isOwner: true,
-      taskCount: 0
-    });
-  }
-  
-  tasksArray.forEach(task => {
-    if (task?.assignedUser) {
-      const userId = task.assignedUser.id;
-      if (!teamMembers.has(userId)) {
-        teamMembers.set(userId, {
-          ...task.assignedUser,
-          role: 'Contributor',
-          isOwner: false,
-          taskCount: 1
-        });
-      } else {
-        const member = teamMembers.get(userId);
-        member.taskCount += 1;
-        teamMembers.set(userId, member);
-      }
-    }
-  });
-
-  const teamMembersArray = Array.from(teamMembers.values());
+  const isOwner = !!user && project.createdBy?.id === user.id;
+  const teamMembersArray = (membersQuery.data || []).map(member => ({
+    ...member,
+    isOwner: member.id === project.createdBy?.id,
+    taskCount: tasksArray.filter(task => task.assignedUser?.id === member.id).length,
+  }));
 
   return (
     <>
@@ -260,7 +244,7 @@ const ProjectDetails: React.FC = () => {
             </Button>
           </div>
           
-          <div className="flex items-center space-x-3">
+          {isOwner && <div className="flex items-center space-x-3">
             <Button
               variant="secondary"
               onClick={() => navigate(`/projects/${project.id}/edit`)}
@@ -277,7 +261,7 @@ const ProjectDetails: React.FC = () => {
               <Trash2 className="h-4 w-4 mr-2" />
               Delete
             </Button>
-          </div>
+          </div>}
         </div>
 
         <Card className="overflow-hidden">
@@ -501,13 +485,13 @@ const ProjectDetails: React.FC = () => {
                       {tasksArray.length} tasks in this project
                     </p>
                   </div>
-                  <Button
+                  {isOwner && <Button
                     variant="primary"
                     size="sm"
                     onClick={() => navigate(`/tasks?project=${project.id}`)}
                   >
                     Add Task
-                  </Button>
+                  </Button>}
                 </div>
                 <div className="mt-2">
                   {tasksArray.length === 0 ? (
@@ -519,12 +503,12 @@ const ProjectDetails: React.FC = () => {
                       <p className="text-gray-600 dark:text-gray-400 mb-6">
                         Get started by creating your first task for this project.
                       </p>
-                      <Button
+                      {isOwner && <Button
                         variant="primary"
                         onClick={() => navigate(`/tasks?project=${project.id}`)}
                       >
                         Create First Task
-                      </Button>
+                      </Button>}
                     </div>
                   ) : (
                     <div className="space-y-4">
@@ -591,7 +575,12 @@ const ProjectDetails: React.FC = () => {
                   {teamMembersArray.length} people working on this project
                 </p>
                 <div className="mt-2">
-                  {teamMembersArray.length === 0 ? (
+                  {membersQuery.isError ? (
+                    <div role="alert" className="text-sm text-red-600 dark:text-red-400">
+                      Failed to load project members.
+                      <Button variant="ghost" onClick={() => void membersQuery.refetch()}>Retry</Button>
+                    </div>
+                  ) : membersQuery.isLoading ? <LoadingSpinner /> : teamMembersArray.length === 0 ? (
                     <div className="text-center py-12">
                       <div className="mx-auto h-12 w-12 text-gray-400 mb-4">
                         <CheckCircle className="h-12 w-12" />
@@ -600,14 +589,14 @@ const ProjectDetails: React.FC = () => {
                         No team members yet
                       </h3>
                       <p className="text-gray-600 dark:text-gray-400 mb-6">
-                        Team members will appear here when tasks are assigned to them.
+                        Accepted team members automatically join projects associated with their team.
                       </p>
-                      <Button
+                      {isOwner && <Button
                         variant="primary"
                         onClick={() => navigate(`/tasks?project=${project.id}`)}
                       >
                         Add Task with Team Member
-                      </Button>
+                      </Button>}
                     </div>
                   ) : (
                     <div className="space-y-4">
@@ -628,9 +617,9 @@ const ProjectDetails: React.FC = () => {
                                 <p className="text-sm text-gray-600 dark:text-gray-400">
                                   {member.isOwner ? 'Project Owner' : 'Contributor'} • @{member.username || 'unknown'}
                                 </p>
-                                {member.email && (
+                                {'email' in member && !!member.email && (
                                   <p className="text-xs text-gray-500 dark:text-gray-500 mt-1">
-                                    {member.email}
+                                    {String(member.email)}
                                   </p>
                                 )}
                               </div>

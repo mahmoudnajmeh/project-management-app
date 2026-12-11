@@ -1,0 +1,134 @@
+name: End-to-End
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'project-management-frontend/**'
+      - 'project-management-backend/**'
+      - 'e2e/**'
+      - '.github/workflows/e2e.yml'
+      - 'docker-compose*.yml'
+      - 'docker-compose*.yaml'
+      - 'compose*.yml'
+      - 'compose*.yaml'
+      - 'Dockerfile*'
+      - '.env.example'
+      - 'scripts/**'
+  push:
+    branches: [main]
+    paths:
+      - 'project-management-frontend/**'
+      - 'project-management-backend/**'
+      - 'e2e/**'
+      - '.github/workflows/e2e.yml'
+      - 'docker-compose*.yml'
+      - 'docker-compose*.yaml'
+      - 'compose*.yml'
+      - 'compose*.yaml'
+      - 'Dockerfile*'
+      - '.env.example'
+      - 'scripts/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: End-to-End
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CI: 'true'
+      COMPOSE_PROJECT_NAME: project-management-e2e
+      # Disposable local credentials; no repository secrets or external integrations.
+      DB_URL: jdbc:mysql://127.0.0.1:3307/project_management_e2e?allowPublicKeyRetrieval=true&useSSL=false
+      DB_USERNAME: root
+      DB_PASSWORD: ci-database-password
+      JWT_SECRET: ci-only-jwt-secret-at-least-thirty-two-bytes-long
+      INVITATION_SECRET: ci-only-invitation-secret-at-least-thirty-two-bytes
+      KAFKA_BOOTSTRAP_SERVERS: localhost:9092
+      MAIL_HOST: 127.0.0.1
+      MAIL_PORT: '1025'
+      MAIL_FROM: no-reply@example.test
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: 'false'
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: 'false'
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED: 'false'
+      GOOGLE_CLIENT_ID: ci-local-unused
+      GOOGLE_CLIENT_SECRET: ci-local-unused
+      GITHUB_CLIENT_ID: ci-local-unused
+      GITHUB_CLIENT_SECRET: ci-local-unused
+      OPENAI_API_KEY: ci-local-unused
+      PORT: '8080'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: project-management-frontend/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: project-management-backend/pom.xml
+      - name: Install frontend and browser test dependencies
+        working-directory: project-management-frontend
+        run: npm ci
+      - name: Install Chromium
+        working-directory: project-management-frontend
+        run: npx playwright install --with-deps chromium
+      - name: Start isolated MySQL, Kafka, and mail services
+        run: docker compose -f project-management-frontend/e2e/services.yml up -d --wait --wait-timeout 240
+      - name: Package real backend
+        working-directory: project-management-backend
+        run: bash ./mvnw -B -ntp -DskipTests package
+      - name: Start backend and wait for readiness
+        working-directory: project-management-backend
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/e2e-logs"
+          nohup java -jar target/project-management-app-0.0.1-SNAPSHOT.jar > "$RUNNER_TEMP/e2e-logs/backend.log" 2>&1 &
+          backend_pid=$!
+          echo "$backend_pid" > "$RUNNER_TEMP/e2e-backend.pid"
+          for attempt in {1..90}; do
+            if curl --fail --silent --max-time 2 http://localhost:8080/api/auth/test; then
+              exit 0
+            fi
+            if ! kill -0 "$backend_pid" 2>/dev/null; then
+              cat "$RUNNER_TEMP/e2e-logs/backend.log"
+              exit 1
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/e2e-logs/backend.log"
+          echo 'Backend did not become ready in time' >&2
+          exit 1
+      - name: Run real browser flow
+        working-directory: project-management-frontend
+        run: npm run test:e2e
+      - name: Collect service logs
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/e2e-logs"
+          docker compose -f project-management-frontend/e2e/services.yml logs --no-color > "$RUNNER_TEMP/e2e-logs/services.log" 2>&1
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: e2e-failure-diagnostics
+          path: |
+            project-management-frontend/playwright-report/
+            project-management-frontend/test-results/
+            ${{ runner.temp }}/e2e-logs/
+          retention-days: 7
+      - name: Stop backend and remove isolated services and data
+        if: always()
+        shell: bash
+        run: |
+          if [ -f "$RUNNER_TEMP/e2e-backend.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/e2e-backend.pid")" 2>/dev/null || true
+          fi
+          docker compose -f project-management-frontend/e2e/services.yml down --volumes --remove-orphans

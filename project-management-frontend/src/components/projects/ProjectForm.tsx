@@ -1,4 +1,8 @@
-import React from 'react';
+import React, { useId } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { teamsApi } from '../../api/teams';
+import { useAuth } from '../../hooks/useAuth';
+import { getApiError } from '../../utils/apiError';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -14,6 +18,7 @@ const projectSchema = z.object({
   status: z.enum(['PLANNED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED']).optional(),
   startDate: z.string().optional(),
   endDate: z.string().optional(),
+  teamId: z.string().optional(),
 });
 
 type ProjectFormData = z.infer<typeof projectSchema>;
@@ -24,21 +29,32 @@ interface ProjectFormProps {
 }
 
 const ProjectForm: React.FC<ProjectFormProps> = ({ project, onSuccess }) => {
-  const { createProject, updateProject, isCreating, isUpdating } = useProjects();
+  const { createProjectAsync, updateProjectAsync, isCreating, isUpdating } = useProjects();
+  const { user } = useAuth();
+  const teamInputId = useId();
+  const teams = useQuery({
+    queryKey: ['my-teams', user?.id],
+    enabled: !!user,
+    queryFn: async () => (await teamsApi.getMyTeams()).data as { id: number; name: string }[],
+  });
+  const canEdit = !project || (!!user && project.createdBy?.id === user.id);
   
   const {
     register,
     handleSubmit,
+    setError,
     formState: { errors },
   } = useForm<ProjectFormData>({
     resolver: zodResolver(projectSchema),
     defaultValues: project ? {
+      teamId: String(project.team?.id ?? project.teamId ?? ''),
       name: project.name,
       description: project.description,
       status: project.status || 'PLANNED',
       startDate: project.startDate ? new Date(project.startDate).toISOString().split('T')[0] : '',
       endDate: project.endDate ? new Date(project.endDate).toISOString().split('T')[0] : '',
     } : {
+      teamId: '',
       name: '',
       description: '',
       status: 'PLANNED',
@@ -48,6 +64,7 @@ const ProjectForm: React.FC<ProjectFormProps> = ({ project, onSuccess }) => {
   });
 
   const onSubmit = async (data: ProjectFormData) => {
+    if (!canEdit) return;
     try {
       const projectData: ProjectCreateRequest | ProjectUpdateRequest = {
         name: data.name,
@@ -64,13 +81,18 @@ const ProjectForm: React.FC<ProjectFormProps> = ({ project, onSuccess }) => {
       }
 
       if (project) {
-        await updateProject({ id: project.id, data: projectData as ProjectUpdateRequest });
+        const originalTeamId = project.team?.id ?? project.teamId ?? null;
+        const teamId = data.teamId ? Number(data.teamId) : null;
+        await updateProjectAsync({ id: project.id, data: {
+          ...projectData,
+          ...(teamId !== originalTeamId ? { teamId } : {}),
+        } as ProjectUpdateRequest });
       } else {
-        await createProject(projectData as ProjectCreateRequest);
+        await createProjectAsync({ ...projectData, ...(data.teamId ? { teamId: Number(data.teamId) } : {}) } as ProjectCreateRequest);
       }
       onSuccess?.();
     } catch (error: any) {
-      console.error('Failed to save project:', error);
+      setError('root', { message: getApiError(error, 'Failed to save project') });
     }
   };
 
@@ -99,6 +121,21 @@ const ProjectForm: React.FC<ProjectFormProps> = ({ project, onSuccess }) => {
           </p>
         )}
       </div>
+
+      <div>
+        <label htmlFor={teamInputId} className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Team (optional)</label>
+        <select id={teamInputId} {...register('teamId')} disabled={teams.isLoading || teams.isError}
+          className="w-full px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 dark:bg-gray-800 dark:text-white">
+          <option value="">No team</option>
+          {project?.team && !teams.data?.some(team => team.id === project.team.id) && (
+            <option value={project.team.id}>{project.team.name}</option>
+          )}
+          {teams.data?.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}
+        </select>
+        {teams.isError && <p role="alert" className="mt-1 text-sm text-red-600 dark:text-red-400">Failed to load teams. <button type="button" onClick={() => void teams.refetch()}>Retry</button></p>}
+      </div>
+      {errors.root && <p role="alert" className="text-sm text-red-600 dark:text-red-400 whitespace-pre-line">{errors.root.message}</p>}
+      {!canEdit && <p role="alert" className="text-sm text-red-600 dark:text-red-400">Only the project owner can edit this project.</p>}
 
       {project && (
         <div>
@@ -150,6 +187,7 @@ const ProjectForm: React.FC<ProjectFormProps> = ({ project, onSuccess }) => {
         <Button
           type="submit"
           isLoading={isCreating || isUpdating}
+          disabled={!canEdit || isCreating || isUpdating || teams.isLoading || teams.isError}
         >
           {project ? 'Update Project' : 'Create Project'}
         </Button>

@@ -6,6 +6,7 @@ import remarkGfm from 'remark-gfm';
 import api from '../../api/api';
 import Button from '../common/Button';
 import Modal from '../common/Modal';
+import ProfilePicture from '../profile/ProfilePicture';
 import { useToast } from '../../hooks/useToast';
 
 interface ChatMessage {
@@ -247,9 +248,7 @@ const AIAssistant: React.FC = () => {
                   <div className="flex items-start space-x-2">
                     <div className="flex-shrink-0">
                       {message.role === 'USER' ? (
-                        <div className="h-6 w-6 rounded-full bg-primary-500 flex items-center justify-center">
-                          <span className="text-xs text-white">You</span>
-                        </div>
+                        <ProfilePicture avatarOnly />
                       ) : <Bot className="h-5 w-5 text-primary-600" />}
                     </div>
                     <div className="flex-1 min-w-0">

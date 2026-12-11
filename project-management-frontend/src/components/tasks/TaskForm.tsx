@@ -25,6 +25,7 @@ type TaskFormData = z.infer<typeof taskSchema>;
 
 interface TaskFormProps {
   task?: Task;
+  initialAssigneeId?: number;
   onSuccess?: () => void;
 }
 
@@ -38,7 +39,7 @@ interface User {
 
 const EMPTY_USERS: User[] = [];
 
-const TaskForm: React.FC<TaskFormProps> = ({ task, onSuccess }) => {
+const TaskForm: React.FC<TaskFormProps> = ({ task, initialAssigneeId, onSuccess }) => {
   const { createTaskAsync, updateTaskAsync, isCreating, isUpdating } = useTasks();
   const { myProjects, isLoading: isLoadingProjects } = useProjects();
   const { user: currentUser } = useAuth();
@@ -46,10 +47,10 @@ const TaskForm: React.FC<TaskFormProps> = ({ task, onSuccess }) => {
   const assigneeInputId = useId();
   const taskProject = task?.project;
   const projects = useMemo(() => {
-    const available = Array.isArray(myProjects) ? myProjects : [];
+    const available = (Array.isArray(myProjects) ? myProjects : []).filter(project => task || project.createdBy?.id === currentUser?.id);
     return taskProject && !available.some(project => project.id === taskProject.id)
       ? [...available, taskProject] : available;
-  }, [myProjects, taskProject]);
+  }, [myProjects, taskProject, task, currentUser?.id]);
   
   const {
     register,
@@ -71,7 +72,7 @@ const TaskForm: React.FC<TaskFormProps> = ({ task, onSuccess }) => {
       title: '',
       description: '',
       projectId: '',
-      assignedUserId: currentUser?.id?.toString() || '',
+      assignedUserId: initialAssigneeId?.toString() || currentUser?.id?.toString() || '',
       priority: 'MEDIUM',
       dueDate: '',
     },
@@ -81,6 +82,8 @@ const TaskForm: React.FC<TaskFormProps> = ({ task, onSuccess }) => {
   const selectedAssigneeId = useWatch({ control, name: 'assignedUserId' });
   const validProject = Number.isSafeInteger(Number(selectedProjectId)) && Number(selectedProjectId) > 0
     && projects.some(project => project.id.toString() === selectedProjectId);
+  const selectedProject = myProjects.find(project => project.id.toString() === selectedProjectId);
+  const canAssign = !!currentUser && selectedProject?.createdBy?.id === currentUser.id;
   const assignees = useQuery({
     queryKey: ['project-assignees', selectedProjectId],
     enabled: validProject,
@@ -102,19 +105,19 @@ const TaskForm: React.FC<TaskFormProps> = ({ task, onSuccess }) => {
       return;
     }
     if (!assignees.isSuccess || isLoadingUsers) return;
-    const preferred = [selected, taskAssigneeId, currentUserId]
+    const preferred = [selected, taskAssigneeId, initialAssigneeId?.toString(), currentUserId]
       .find(id => id && users.some(user => user.id.toString() === id)) ?? '';
     if (preferred !== selected) setValue('assignedUserId', preferred);
-  }, [validProject, selectedProjectId, assignees.isSuccess, isLoadingUsers, users, taskAssigneeId, currentUserId, getValues, setValue]);
+  }, [validProject, selectedProjectId, assignees.isSuccess, isLoadingUsers, users, taskAssigneeId, initialAssigneeId, currentUserId, getValues, setValue]);
 
   const onSubmit = async (data: TaskFormData) => {
-    if (!validProject || isLoadingUsers || assignees.isError || !users.some(user => user.id.toString() === data.assignedUserId)) return;
+    if ((!task && !canAssign) || (task && !canAssign && data.assignedUserId !== taskAssigneeId) || !validProject || isLoadingUsers || assignees.isError || !users.some(user => user.id.toString() === data.assignedUserId)) return;
     try {
       const taskData: TaskCreateRequest | TaskUpdateRequest = {
         title: data.title,
         description: data.description,
         projectId: parseInt(data.projectId),
-        assignedUserId: parseInt(data.assignedUserId),
+        ...(canAssign ? { assignedUserId: parseInt(data.assignedUserId) } : {}),
         priority: data.priority as Priority,
       };
       
@@ -167,7 +170,7 @@ const TaskForm: React.FC<TaskFormProps> = ({ task, onSuccess }) => {
           <select
             id={projectInputId}
             {...register('projectId')}
-            disabled={isLoadingProjects}
+            disabled={isLoadingProjects || !!task}
             className="w-full px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 dark:bg-gray-800 dark:text-white"
           >
             <option value="">{isLoadingProjects ? 'Loading projects...' : 'Select a project...'}</option>
@@ -175,7 +178,7 @@ const TaskForm: React.FC<TaskFormProps> = ({ task, onSuccess }) => {
           </select>
           {errors.projectId && <p className="mt-1 text-sm text-red-600 dark:text-red-400">{errors.projectId.message}</p>}
           {!isLoadingProjects && projects.length === 0 && (
-            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Create or join a project before adding a task.</p>
+            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Create a project before adding a task. Only project owners can assign tasks.</p>
           )}
         </div>
         <div>
@@ -212,7 +215,7 @@ const TaskForm: React.FC<TaskFormProps> = ({ task, onSuccess }) => {
               id={assigneeInputId}
               {...register('assignedUserId')}
               className="w-full pl-10 pr-3 py-2 border border-gray-300 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent dark:bg-gray-800 dark:text-white"
-              disabled={!validProject || isLoadingUsers || assignees.isError}
+              disabled={!canAssign || !validProject || isLoadingUsers || assignees.isError}
             >
               <option value="">Select user...</option>
               {users.map((user) => (

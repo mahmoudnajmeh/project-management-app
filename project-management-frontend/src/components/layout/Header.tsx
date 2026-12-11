@@ -5,27 +5,14 @@ import React, { useState, useEffect, useRef } from 'react';
 import FloatingPanel from '../common/FloatingPanel';
 import { Menu, Bell, Search, Sun, Moon, User, CheckCheck, Trash2, X } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
-import { useChat } from '../../hooks/useChat';
-import { chatApi } from '../../api/chat';
-import { notificationApi } from '../../api/notifications';
+import { useNotifications } from '../../hooks/useNotifications';
+import { notificationKey, type ChatNotification as Notification } from '../../utils/chatNotifications';
 import { usersApi } from '../../api/users';
 import ChatModal from '../team/ChatModal';
 import api from '../../api';
 
 interface HeaderProps {
   onMenuClick?: () => void;
-}
-
-interface Notification {
-  id: number;
-  type: string;
-  content: string;
-  senderId?: number;
-  senderName?: string;
-  timestamp: string;
-  read: boolean;
-  entityId?: number;
-  entityType?: string;
 }
 
 interface SearchResult {
@@ -50,8 +37,7 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
-  const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const { notifications, unreadCount, markNotificationAsRead, markAllAsRead, clearAllNotifications, reconcile: loadAllNotifications } = useNotifications();
   const [selectedChatMember, setSelectedChatMember] = useState<{ 
     id: number; 
     name: string; 
@@ -60,81 +46,9 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
   const [chatModalOpen, setChatModalOpen] = useState(false);
   const [userProfiles, setUserProfiles] = useState<Record<number, { avatar?: string }>>({});
   
-  const { connect, disconnect } = useChat({
-    onMessageReceived: (message) => {
-      console.log('Chat message received:', message);
-      if (message.type === 'CHAT') {
-        addNotification({
-          id: Date.now(),
-          type: 'MESSAGE',
-          content: `New message from ${message.senderName}`,
-          senderId: message.senderId,
-          senderName: message.senderName,
-          timestamp: message.timestamp,
-          read: false
-        });
-      }
-    },
-    onNotification: (notification) => {
-      console.log('WebSocket notification received:', notification);
-      if (notification.timestamp || notification.createdAt) {
-        const notifTime = new Date(notification.timestamp || notification.createdAt).getTime();
-        const now = new Date().getTime();
-        const timeDiff = now - notifTime;
-        if (timeDiff > 10000) {
-          console.log('Ignoring old notification (age:', Math.round(timeDiff/1000), 'seconds)');
-          return;
-        }
-      }
-      
-      if (notification.type && notification.content) {
-        if (notification.type === 'UNREAD_COUNT_UPDATE') {
-          setUnreadCount(notification.unreadCount || 0);
-        } else {
-          addNotification({
-            id: notification.id || Date.now(),
-            type: notification.type,
-            content: notification.content,
-            senderId: notification.senderId,
-            senderName: notification.senderName,
-            entityId: notification.entityId,
-            entityType: notification.entityType,
-            timestamp: notification.timestamp || notification.createdAt || new Date().toISOString(),
-            read: notification.read || false
-          });
-        }
-      }
-    }
-  });
-
-  const addNotification = (notification: Notification) => {
-    setNotifications(prev => {
-      const exists = prev.some(n => 
-        n.id === notification.id || 
-        (n.type === notification.type && 
-         n.senderId === notification.senderId && 
-         n.content === notification.content &&
-         Math.abs(new Date(n.timestamp).getTime() - new Date(notification.timestamp).getTime()) < 5000)
-      );
-      return exists ? prev : [notification, ...prev];
-    });
-    
-    if (!notification.read) {
-      setUnreadCount(prev => prev + 1);
-    }
-  };
-
   useEffect(() => {
-    if (user) {
-      connect();
-      loadAllNotifications();
-      loadAllUsers();
-    }
-    
-    return () => {
-      disconnect();
-    };
-  }, [user]);
+    if (user) void loadAllUsers();
+  }, [user?.id]);
 
   const loadAllUsers = async () => {
     if (!user) return;
@@ -154,12 +68,6 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
     } catch (error) {
       console.error('Error loading users:', error);
     }
-  };
-
-  const loadAllNotifications = async () => {
-    await fetchDatabaseNotifications();
-    await fetchChatNotifications();
-    await fetchUnreadCount();
   };
 
   const handleSearch = async (query: string) => {
@@ -195,102 +103,6 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
     setTheme(previous => previous === 'dark' ? 'light' : 'dark');
   };
 
-  const fetchDatabaseNotifications = async () => {
-    if (!user) return;
-    
-    try {
-      const response = await notificationApi.getNotifications();
-      const dbNotifications = response.data.map((notif: any) => ({
-        id: notif.id,
-        type: notif.type,
-        content: notif.content,
-        senderId: notif.senderId,
-        senderName: notif.senderName,
-        entityId: notif.entityId,
-        entityType: notif.entityType,
-        timestamp: notif.createdAt,
-        read: notif.read
-      }));
-      
-      setNotifications(prev => {
-        const newNotifs = [...dbNotifications];
-        prev.forEach(n => {
-          if (!newNotifs.some(dbn => dbn.id === n.id)) {
-            newNotifs.push(n);
-          }
-        });
-        return newNotifs;
-      });
-    } catch (error) {
-      console.error('Error fetching database notifications:', error);
-    }
-  };
-
-  const fetchUnreadCount = async () => {
-    if (!user) return;
-    
-    try {
-      const dbCount = await notificationApi.getUnreadCount();
-      const chatCount = await chatApi.getUnreadCount(user.id);
-      const totalUnread = (dbCount.data || 0) + (chatCount.data || 0);
-      setUnreadCount(totalUnread);
-    } catch (error) {
-      console.error('Error fetching unread count:', error);
-      const localUnread = notifications.filter(n => !n.read).length;
-      setUnreadCount(localUnread);
-    }
-  };
-
-  const fetchChatNotifications = async () => {
-    if (!user) return;
-    
-    try {
-      const response = await chatApi.getUnreadMessages(user.id);
-      const chatNotifications = response.data.map((msg: any) => ({
-        id: msg.id || Date.now(),
-        type: 'MESSAGE',
-        content: `New message from ${msg.senderName}`,
-        senderId: msg.senderId,
-        senderName: msg.senderName,
-        timestamp: msg.timestamp,
-        read: msg.read
-      }));
-      
-      setNotifications(prev => {
-        const newNotifs = [...chatNotifications];
-        prev.forEach(n => {
-          if (!newNotifs.some(cn => cn.id === n.id)) {
-            newNotifs.push(n);
-          }
-        });
-        return newNotifs;
-      });
-    } catch (error) {
-      console.error('Error fetching chat notifications:', error);
-    }
-  };
-
-  const markNotificationAsRead = async (notification: Notification) => {
-    try {
-      if (notification.type.includes('PROJECT') || 
-          notification.type.includes('TASK') || 
-          notification.type.includes('CALENDAR_EVENT')) {
-        await notificationApi.markAsRead(notification.id);
-      } else if (notification.type === 'MESSAGE' && notification.senderId && user) {
-        await chatApi.markAsRead(user.id, notification.senderId);
-      }
-      
-      setNotifications(prev => 
-        prev.map(notif => 
-          notif.id === notification.id ? { ...notif, read: true } : notif
-        )
-      );
-      setUnreadCount(prev => Math.max(0, prev - 1));
-    } catch (error) {
-      console.error('Error marking notification as read:', error);
-    }
-  };
-
   const handleNotificationClick = async (notification: Notification) => {
     if (!notification.read) {
       markNotificationAsRead(notification);
@@ -314,35 +126,6 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
     }
     
     setShowNotifications(false);
-  };
-
-  const markAllAsRead = async () => {
-    try {
-      await notificationApi.markAllAsRead();
-      if (user) {
-        const unreadMessages = notifications.filter(n => n.type === 'MESSAGE' && !n.read && n.senderId);
-        for (const msg of unreadMessages) {
-          if (msg.senderId) {
-            await chatApi.markAsRead(user.id, msg.senderId);
-          }
-        }
-      }
-      
-      setNotifications(prev => prev.map(notif => ({ ...notif, read: true })));
-      setUnreadCount(0);
-    } catch (error) {
-      console.error('Error marking all as read:', error);
-    }
-  };
-
-  const clearAllNotifications = async () => {
-    try {
-      await notificationApi.deleteAllNotifications();
-      setNotifications([]);
-      setUnreadCount(0);
-    } catch (error) {
-      console.error('Error clearing all notifications:', error);
-    }
   };
 
   const getNotificationIcon = (type: string) => {
@@ -554,7 +337,7 @@ const Header: React.FC<HeaderProps> = ({ onMenuClick }) => {
                       ) : (
                         notifications.map((notification) => (
                           <div
-                            key={notification.id}
+                            key={notificationKey(notification)}
                             className={`px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer border-l-4 ${
                               !notification.read 
                                 ? 'border-primary-500 bg-blue-50 dark:bg-blue-900/20' 

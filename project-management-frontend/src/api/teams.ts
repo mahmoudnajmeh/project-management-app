@@ -1,6 +1,23 @@
 import api from './api';
 
+export interface TeamInvitation {
+  id: number;
+  teamId: number;
+  email: string;
+  expiresAt: string;
+  accepted: boolean;
+  teamName?: string;
+}
+
 export const teamsApi = {
+  inviteMember: (teamId: number, email: string) =>
+    api.post<TeamInvitation>(`/teams/${teamId}/invitations`, { email }),
+
+  getInvitations: () => api.get<TeamInvitation[]>('/teams/invitations'),
+
+  acceptInvitation: (teamId: number, token: string) =>
+    api.post(`/teams/${teamId}/invitations/accept`, { token }),
+
   createTeam: (data: { name: string; description: string }) => 
     api.post('/teams', data),
   

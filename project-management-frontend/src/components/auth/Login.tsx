@@ -1,4 +1,5 @@
 import { getReturnPage } from '../../utils/navigation';
+import { hasTeamInvitation } from '../../utils/teamInvitation';
 import React, { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -49,7 +50,7 @@ const Login: React.FC = () => {
     try {
       await login(data.username, data.password);
       success('Successfully logged in!');
-      navigate(getReturnPage(location.state?.from), { replace: true });
+      navigate(hasTeamInvitation() ? '/team' : getReturnPage(location.state?.from), { replace: true });
     } catch (err: any) {
       error(err.response?.data?.error || 'Login failed');
     }

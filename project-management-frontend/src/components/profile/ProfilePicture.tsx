@@ -7,7 +7,7 @@ import { useToast } from '../../hooks/useToast';
 import Button from '../common/Button';
 import Modal from '../common/Modal';
 
-const ProfilePicture: React.FC = () => {
+const ProfilePicture: React.FC<{ avatarOnly?: boolean }> = ({ avatarOnly = false } = {}) => {
   const { user, refreshUser } = useAuth();
   const { success, error } = useToast();
   const [isUploading, setIsUploading] = useState(false);
@@ -77,24 +77,28 @@ const ProfilePicture: React.FC = () => {
     return `${user.firstName?.[0] || ''}${user.lastName?.[0] || ''}`.toUpperCase() || user.username?.[0].toUpperCase() || 'U';
   };
 
+  const avatar = profilePictureSrc ? (
+    <img
+      src={profilePictureSrc}
+      onError={() => setProfilePictureSrc(null)}
+      alt={user?.username || 'User'}
+      className={avatarOnly ? 'h-6 w-6 rounded-full object-cover' : 'h-32 w-32 rounded-full object-cover border-4 border-white dark:border-gray-800 shadow-lg'}
+    />
+  ) : (
+    <div className={`${avatarOnly ? 'h-6 w-6' : 'h-32 w-32 border-4 border-white dark:border-gray-800 shadow-lg'} rounded-full bg-gradient-to-br from-primary-500 to-primary-700 flex items-center justify-center`}>
+      <span className={`${avatarOnly ? 'text-xs' : 'text-4xl'} font-bold text-white`}>
+        {getInitials()}
+      </span>
+    </div>
+  );
+
+  if (avatarOnly) return avatar;
+
   return (
     <>
       <div className="flex flex-col items-center space-y-4">
         <div className="relative">
-          {profilePictureSrc ? (
-            <img
-              src={profilePictureSrc}
-              onError={() => setProfilePictureSrc(null)}
-              alt={user?.username || 'User'}
-              className="h-32 w-32 rounded-full object-cover border-4 border-white dark:border-gray-800 shadow-lg"
-            />
-          ) : (
-            <div className="h-32 w-32 rounded-full bg-gradient-to-br from-primary-500 to-primary-700 flex items-center justify-center border-4 border-white dark:border-gray-800 shadow-lg">
-              <span className="text-4xl font-bold text-white">
-                {getInitials()}
-              </span>
-            </div>
-          )}
+          {avatar}
           
           <button
             onClick={() => fileInputRef.current?.click()}
