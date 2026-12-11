@@ -15,6 +15,7 @@ public class ProjectDto {
     private String startDate;
     private String endDate;
     private Long createdBy;
+    private Long teamId;
 
     public ProjectDto() {}
 
@@ -37,4 +38,6 @@ public class ProjectDto {
     public void setEndDate(String endDate) { this.endDate = endDate; }
     public Long getCreatedBy() { return createdBy; }
     public void setCreatedBy(Long createdBy) { this.createdBy = createdBy; }
+    public Long getTeamId() { return teamId; }
+    public void setTeamId(Long teamId) { this.teamId = teamId; }
 }

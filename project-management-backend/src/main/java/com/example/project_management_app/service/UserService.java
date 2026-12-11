@@ -78,12 +78,11 @@ public class UserService {
                 .orElseGet(ArrayList::new);
     }
 
-    /**
-     * Preserves the filtered task collection required by project and task views.
-     */
     public List<Project> findProjectsWithAssignedTasks(User user) {
         return entityManager.createQuery(
-                        "SELECT DISTINCT p FROM Project p LEFT JOIN FETCH p.tasks t WHERE t.assignedUser = :user",
+                        "SELECT DISTINCT p FROM Project p LEFT JOIN FETCH p.createdBy LEFT JOIN FETCH p.tasks tasks " +
+                                "LEFT JOIN FETCH tasks.assignedUser " +
+                                "WHERE EXISTS (SELECT t.id FROM Task t WHERE t.project = p AND t.assignedUser = :user)",
                         Project.class)
                 .setParameter("user", user)
                 .getResultList();

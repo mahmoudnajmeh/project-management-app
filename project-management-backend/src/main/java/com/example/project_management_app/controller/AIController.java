@@ -6,6 +6,8 @@ import com.example.project_management_app.service.AccountService;
 import com.example.project_management_app.service.UserService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
@@ -32,6 +34,8 @@ public class AIController {
             Map<String, String> response = new HashMap<>();
             response.put("summary", summary);
             return ResponseEntity.ok(response);
+        } catch (AccessDeniedException | ResponseStatusException | IllegalArgumentException e) {
+            throw e;
         } catch (Exception e) {
             Map<String, String> error = new HashMap<>();
             error.put("error", "AI service unavailable: " + e.getMessage());
@@ -48,6 +52,8 @@ public class AIController {
             Map<String, String> response = new HashMap<>();
             response.put("recommendation", result);
             return ResponseEntity.ok(response);
+        } catch (AccessDeniedException | ResponseStatusException | IllegalArgumentException e) {
+            throw e;
         } catch (Exception e) {
             Map<String, String> error = new HashMap<>();
             error.put("error", "AI service unavailable: " + e.getMessage());
@@ -60,10 +66,15 @@ public class AIController {
         try {
             User currentUser = accountService.getCurrentUser();
             String question = request.get("question");
-            String answer = aiAssistantService.answerUserQuestion(currentUser.getId(), question);
+            String conversationId = request.get("conversationId");
+            String answer = conversationId == null
+                    ? aiAssistantService.answerUserQuestion(currentUser.getId(), question)
+                    : aiAssistantService.answerUserQuestion(currentUser.getId(), question, Long.valueOf(conversationId));
             Map<String, String> response = new HashMap<>();
             response.put("answer", answer);
             return ResponseEntity.ok(response);
+        } catch (AccessDeniedException | ResponseStatusException | IllegalArgumentException e) {
+            throw e;
         } catch (Exception e) {
             Map<String, String> error = new HashMap<>();
             error.put("error", "AI service unavailable: " + e.getMessage());
@@ -81,6 +92,8 @@ public class AIController {
             Map<String, String> response = new HashMap<>();
             response.put("suggestions", suggestions);
             return ResponseEntity.ok(response);
+        } catch (AccessDeniedException | ResponseStatusException | IllegalArgumentException e) {
+            throw e;
         } catch (Exception e) {
             Map<String, String> error = new HashMap<>();
             error.put("error", "AI service unavailable: " + e.getMessage());

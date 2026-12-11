@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.security.access.AccessDeniedException;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -40,6 +41,9 @@ public class ProjectServiceImpl implements ProjectService {
     @Autowired
     private NotificationService notificationService;
 
+    @Autowired
+    private ProjectAssigneeService projectAssigneeService;
+
     @Override
     public Project createProject(ProjectDto projectDto) {
         try {
@@ -51,6 +55,9 @@ public class ProjectServiceImpl implements ProjectService {
             project.setDescription(projectDto.getDescription());
             project.setCreatedBy(currentUser);
             project.setStatus(Project.ProjectStatus.PLANNED);
+            if (projectDto.getTeamId() != null) {
+                project.setTeam(resolveTeam(projectDto.getTeamId(), currentUser));
+            }
 
             if (projectDto.getStartDate() != null && !projectDto.getStartDate().isEmpty()) {
                 LocalDateTime startDate = LocalDateTime.parse(projectDto.getStartDate());
@@ -79,6 +86,8 @@ public class ProjectServiceImpl implements ProjectService {
             );
 
             return savedProject;
+        } catch (AccessDeniedException e) {
+            throw e;
         } catch (Exception e) {
             logger.error("Error creating project: {}", e.getMessage(), e);
             throw new RuntimeException("Failed to create project: " + e.getMessage());
@@ -100,6 +109,9 @@ public class ProjectServiceImpl implements ProjectService {
             }
             if (projectDto.getDescription() != null) {
                 project.setDescription(projectDto.getDescription());
+            }
+            if (projectDto.getTeamId() != null) {
+                project.setTeam(resolveTeam(projectDto.getTeamId(), currentUser));
             }
             if (projectDto.getStatus() != null) {
                 project.setStatus(projectDto.getStatus());
@@ -130,6 +142,8 @@ public class ProjectServiceImpl implements ProjectService {
             );
 
             return updatedProject;
+        } catch (AccessDeniedException e) {
+            throw e;
         } catch (Exception e) {
             logger.error("Error updating project {}: {}", id, e.getMessage(), e);
             throw new RuntimeException("Failed to update project: " + e.getMessage());
@@ -197,13 +211,7 @@ public class ProjectServiceImpl implements ProjectService {
             List<Project> assignedProjects = userService.findProjectsWithAssignedTasks(currentUser);
             logger.info("Found {} projects assigned to user {}", assignedProjects.size(), currentUser.getUsername());
 
-            List<Project> teamProjects = new ArrayList<>();
-
-            List<Team> userTeams = teamRepository.findByMembers_IdAndMembers_IdIsNotNull(currentUser.getId());
-            for (Team team : userTeams) {
-                List<Project> teamProjectsList = projectRepository.findByTeamAndTeamIsNotNull(team);
-                teamProjects.addAll(teamProjectsList);
-            }
+            List<Project> teamProjects = projectRepository.findByTeamMembership(currentUser.getId());
             logger.info("Found {} projects from user's teams", teamProjects.size());
 
             Set<Project> allProjects = new HashSet<>(createdProjects);
@@ -230,6 +238,7 @@ public class ProjectServiceImpl implements ProjectService {
 
             Set<Project> allProjects = new HashSet<>(createdProjects);
             allProjects.addAll(assignedProjects);
+            allProjects.addAll(projectRepository.findByTeamMembership(currentUser.getId()));
 
             List<Project> filteredProjects = allProjects.stream()
                     .filter(project -> project.getName().toLowerCase().contains(name.toLowerCase()))
@@ -240,5 +249,30 @@ public class ProjectServiceImpl implements ProjectService {
             logger.error("Error searching projects: {}", e.getMessage(), e);
             throw new RuntimeException("Failed to search projects: " + e.getMessage());
         }
+    }
+
+    @Override
+    public Project setProjectTeam(Long projectId, Long teamId) {
+        Project project = getProjectById(projectId);
+        User user = accountService.getCurrentUser();
+        if (project.getCreatedBy() == null || !project.getCreatedBy().getId().equals(user.getId())) {
+            throw new AccessDeniedException("Only the project owner can manage project membership");
+        }
+        project.setTeam(teamId == null ? null : resolveTeam(teamId, user));
+        return projectRepository.save(project);
+    }
+
+    @Override
+    public List<User> getProjectMembers(Long projectId) {
+        return projectAssigneeService.getEligibleUsers(projectId);
+    }
+
+    private Team resolveTeam(Long teamId, User user) {
+        Team team = teamRepository.findById(teamId).orElseThrow(() -> new IllegalArgumentException("Team not found"));
+        boolean creator = team.getCreatedBy() != null && team.getCreatedBy().getId().equals(user.getId());
+        if (!creator) {
+            throw new AccessDeniedException("Only the team creator can associate the team with their project");
+        }
+        return team;
     }
 }

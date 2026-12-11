@@ -4,6 +4,8 @@ import com.example.project_management_app.entity.Team;
 import com.example.project_management_app.entity.User;
 import com.example.project_management_app.repository.TeamRepository;
 import com.example.project_management_app.repository.UserRepository;
+import com.example.project_management_app.repository.ProjectRepository;
+import com.example.project_management_app.repository.TeamInvitationRepository;
 import com.example.project_management_app.util.SecurityUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,6 +38,12 @@ class TeamServiceImplTest {
 
     @Mock
     private UserService userService;
+
+    @Mock
+    private ProjectRepository projectRepository;
+
+    @Mock
+    private TeamInvitationRepository invitationRepository;
 
     @InjectMocks
     private TeamServiceImpl teamService;
@@ -83,6 +91,8 @@ class TeamServiceImplTest {
         team2.setMembers(new ArrayList<>(Arrays.asList(me)));
 
         teams = Arrays.asList(team1, team2);
+        lenient().when(teamRepo.findForMembershipById(anyLong())).thenAnswer(invocation ->
+                Optional.of(invocation.getArgument(0, Long.class).equals(1L) ? team1 : team2));
     }
 
     @Test
@@ -319,17 +329,14 @@ class TeamServiceImplTest {
     }
 
     @Test
-    void addMember_AlreadyMember_Succeeds() {
+    void addMember_AlreadyMember_RejectsDuplicate() {
         when(teamRepo.findById(1L)).thenReturn(Optional.of(team1));
         when(security.getCurrentUser()).thenReturn(me);
         when(teamRepo.findByMembers_IdAndMembers_IdIsNotNull(me.getId())).thenReturn(teams);
         when(userRepo.findById(2L)).thenReturn(Optional.of(other));
-        when(teamRepo.save(any(Team.class))).thenReturn(team1);
-
-        Team updated = teamService.addMemberToTeam(1L, 2L);
-
-        assertNotNull(updated);
-        verify(teamRepo, times(1)).save(any(Team.class));
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> teamService.addMemberToTeam(1L, 2L));
+        verify(teamRepo, never()).save(any(Team.class));
     }
 
     @Test

@@ -71,9 +71,10 @@
         <p>Role: <span th:text="${role}"></span></p>
     </div>
 
-    <p>Click the button below to accept this invitation and create your account:</p>
+    <p th:if="${teamName != null}">Sign in with your registered email to accept membership in <strong th:text="${teamName}"></strong>.</p>
+    <p th:if="${teamName == null}">Click the button below to accept this invitation and create your account:</p>
 
-    <a th:href="${invitationLink}" class="button">Accept Invitation & Create Account</a>
+    <a th:href="${invitationLink}" class="button" th:text="${teamName == null ? 'Accept Invitation & Create Account' : 'View Team Invitation'}">Accept Invitation</a>
 
     <p>If the button doesn't work, you can copy and paste this link into your browser:</p>
     <p><a th:href="${invitationLink}" th:text="${invitationLink}"></a></p>

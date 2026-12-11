@@ -85,6 +85,10 @@ public class TaskServiceImpl implements TaskService {
 
         Task savedTask = taskRepository.save(task);
 
+        if (!project.getTasks().contains(savedTask)) {
+            project.getTasks().add(savedTask);
+        }
+
         List<User> teamMembers = userService.getUsersInSameTeam(currentUser);
 
         String notificationContent = currentUser.getFirstName() + " created task: " + task.getTitle() + " in project: " + project.getName();
@@ -176,6 +180,7 @@ public class TaskServiceImpl implements TaskService {
         );
 
         if (isStatusChanged && task.getStatus() == Task.TaskStatus.DONE) {
+            taskRepository.flush();
             activityEventPublisher.publishTaskCompleted(updatedTask, currentUser);
         }
 
@@ -211,6 +216,7 @@ public class TaskServiceImpl implements TaskService {
         );
 
         taskRepository.deleteById(id);
+        task.getProject().getTasks().removeIf(projectTask -> id.equals(projectTask.getId()));
     }
 
     private boolean checkTaskAuthorization(Task task, User currentUser) {

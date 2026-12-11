@@ -9,6 +9,7 @@ import com.example.project_management_app.service.AccountService;
 import com.example.project_management_app.service.EmailService;
 import com.example.project_management_app.service.FileStorageService;
 import com.example.project_management_app.service.ProjectAssigneeService;
+import com.example.project_management_app.service.TeamService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -41,6 +42,9 @@ public class UserController {
 
     @Autowired
     private ProjectAssigneeService projectAssigneeService;
+
+    @Autowired
+    private TeamService teamService;
 
     @GetMapping("/me")
     public ResponseEntity<User> getCurrentUser() {
@@ -178,10 +182,22 @@ public class UserController {
     }
 
     @PostMapping("/invite")
-    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<?> sendInvitation(@RequestBody InvitationRequest invitationRequest) {
+        if (invitationRequest.getTeamId() != null) {
+            try {
+                return ResponseEntity.ok(teamService.inviteMember(invitationRequest.getTeamId(), invitationRequest.getEmail()));
+            } catch (org.springframework.web.server.ResponseStatusException | org.springframework.security.access.AccessDeniedException
+                     | org.springframework.mail.MailException e) {
+                throw e;
+            } catch (Exception e) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Failed to send team invitation"));
+            }
+        }
         try {
             User currentUser = accountService.getCurrentUser();
+            if (currentUser.getRole() != User.Role.ROLE_ADMIN) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Only administrators can invite new application users"));
+            }
 
             if (userRepository.existsByEmail(invitationRequest.getEmail())) {
                 Map<String, String> errorResponse = new HashMap<>();
@@ -201,6 +217,8 @@ public class UserController {
             response.put("message", "Invitation sent successfully");
             response.put("email", invitationRequest.getEmail());
             return ResponseEntity.ok(response);
+        } catch (org.springframework.mail.MailException e) {
+            throw e;
         } catch (Exception e) {
             Map<String, String> errorResponse = new HashMap<>();
             errorResponse.put("error", "Failed to send invitation: " + e.getMessage());

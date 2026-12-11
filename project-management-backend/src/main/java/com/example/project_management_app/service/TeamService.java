@@ -2,6 +2,7 @@ package com.example.project_management_app.service;
 
 import com.example.project_management_app.entity.Team;
 import com.example.project_management_app.entity.User;
+import com.example.project_management_app.entity.TeamInvitation;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
@@ -21,6 +22,9 @@ public interface TeamService {
     void deleteTeam(Long id);
     Team addMemberToTeam(Long teamId, Long userId);
     Team removeMemberFromTeam(Long teamId, Long userId);
+    TeamInvitation inviteMember(Long teamId, String email) throws Exception;
+    Team acceptInvitation(Long teamId, String token);
+    List<TeamInvitation> getMyInvitations();
 
     /**
      * Returns team members after checking access for a member, creator, or admin.

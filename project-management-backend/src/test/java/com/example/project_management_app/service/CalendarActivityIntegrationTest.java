@@ -63,6 +63,7 @@ class CalendarActivityIntegrationTest {
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private EntityManager entityManager;
     @MockBean private AccountService accountService;
+    @MockBean private EmailService emailService;
     @MockBean private ProjectService projectService;
     @MockBean private TaskService taskService;
     @MockBean private SimpMessagingTemplate messagingTemplate;
@@ -94,11 +95,11 @@ class CalendarActivityIntegrationTest {
         LocalDateTime scheduled = LocalDateTime.now().plusMonths(2);
         CalendarEventDto input = input(type, "Original title");
         input.setEventDate(scheduled.toString());
-        LocalDateTime before = LocalDateTime.now();
+        LocalDateTime before = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         CalendarEvent created = calendarService.createEvent(input);
         calendarService.updateEvent(created.getId(), input(type, "Revised title"));
         calendarService.deleteEvent(created.getId());
-        LocalDateTime after = LocalDateTime.now();
+        LocalDateTime after = LocalDateTime.now().plusNanos(1000).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
 
         transaction.executeWithoutResult(status -> entityManager.clear());
         assertFalse(events.existsById(created.getId()));

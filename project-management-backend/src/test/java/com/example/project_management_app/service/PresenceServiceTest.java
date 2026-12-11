@@ -144,4 +144,60 @@ class PresenceServiceTest {
         user.setLastActivity(LocalDateTime.of(2026, 11, 18, 9, 0));
         return user;
     }
+
+    @Test
+    void foregroundConversationIsSessionScopedAndBackgroundOrSwitchRestoresNotifications() {
+        presenceService.connected("tab", bobPrincipal);
+        assertTrue(presenceService.viewConversation("tab", bobPrincipal, alice.getId(), true));
+        assertTrue(presenceService.isViewingConversation(bob.getId(), alice.getId()));
+        assertFalse(presenceService.isViewingConversation(alice.getId(), bob.getId()));
+        assertFalse(presenceService.viewConversation("tab", bobPrincipal, alice.getId(), true));
+        assertTrue(presenceService.viewConversation("tab", bobPrincipal, 3L, true));
+        assertFalse(presenceService.isViewingConversation(bob.getId(), alice.getId()));
+        presenceService.viewConversation("tab", bobPrincipal, null, false);
+        assertFalse(presenceService.isViewingConversation(bob.getId(), 3L));
+    }
+
+    @Test
+    void activeConversationSurvivesAnotherTabClosingButNotItsOwnDisconnect() {
+        presenceService.connected("foreground", bobPrincipal);
+        presenceService.connected("other-tab", bobPrincipal);
+        presenceService.viewConversation("foreground", bobPrincipal, alice.getId(), true);
+        presenceService.viewConversation("other-tab", bobPrincipal, 3L, true);
+        presenceService.disconnected("other-tab");
+        assertTrue(presenceService.isViewingConversation(bob.getId(), alice.getId()));
+        presenceService.disconnected("foreground");
+        assertFalse(presenceService.isViewingConversation(bob.getId(), alice.getId()));
+        presenceService.connected("reconnected", bobPrincipal);
+        assertFalse(presenceService.isViewingConversation(bob.getId(), alice.getId()));
+    }
+
+    @Test
+    void conversationLeaseExpiresAndGenericHeartbeatsDoNotRenewIt() {
+        Instant start = Instant.parse("2026-12-10T12:00:00Z");
+        org.springframework.test.util.ReflectionTestUtils.setField(presenceService, "clock",
+                java.time.Clock.fixed(start, java.time.ZoneOffset.UTC));
+        presenceService.connected("tab", bobPrincipal);
+        presenceService.viewConversation("tab", bobPrincipal, alice.getId(), true);
+        org.springframework.test.util.ReflectionTestUtils.setField(presenceService, "clock",
+                java.time.Clock.fixed(start.plusSeconds(45), java.time.ZoneOffset.UTC));
+        presenceService.activity(bobPrincipal);
+        assertFalse(presenceService.isViewingConversation(bob.getId(), alice.getId()));
+        assertTrue(presenceService.viewConversation("tab", bobPrincipal, alice.getId(), true));
+        assertTrue(presenceService.isViewingConversation(bob.getId(), alice.getId()));
+    }
+
+    @Test
+    void conversationStateCannotBeSetWithoutAuthenticationOrUsingAnotherUsersSession() {
+        presenceService.connected("bob-tab", bobPrincipal);
+        assertThrows(AccessDeniedException.class,
+                () -> presenceService.viewConversation("bob-tab", alicePrincipal, bob.getId(), true));
+        assertThrows(AccessDeniedException.class,
+                () -> presenceService.viewConversation("bob-tab", null, alice.getId(), true));
+        assertThrows(AccessDeniedException.class,
+                () -> presenceService.viewConversation("unknown", bobPrincipal, alice.getId(), true));
+        assertThrows(IllegalArgumentException.class,
+                () -> presenceService.viewConversation("bob-tab", bobPrincipal, null, true));
+        assertFalse(presenceService.isViewingConversation(bob.getId(), alice.getId()));
+    }
 }

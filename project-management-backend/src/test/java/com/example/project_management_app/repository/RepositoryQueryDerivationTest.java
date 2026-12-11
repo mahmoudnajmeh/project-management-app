@@ -65,6 +65,8 @@ class RepositoryQueryDerivationTest {
     @Autowired private ChatService chatService;
     @Autowired private NotificationService notificationService;
     @MockBean private AccountService accountService;
+    @MockBean private com.example.project_management_app.service.PresenceService presenceService;
+    @MockBean private com.example.project_management_app.service.EmailService emailService;
     @MockBean private SimpMessagingTemplate messagingTemplate;
 
     private User alice;
@@ -303,7 +305,7 @@ class RepositoryQueryDerivationTest {
     }
 
     @Test
-    void retainedProjectFetchRestrictsTheInitializedTaskCollection() {
+    void assignedProjectFetchInitializesAllTasksForProjectProgress() {
         Project project = project(alice, null);
         Task matching = task(project, alice);
         task(project, bob);
@@ -313,8 +315,7 @@ class RepositoryQueryDerivationTest {
         List<Project> found = userService.findProjectsWithAssignedTasks(alice);
         assertThat(found).hasSize(1);
         assertThat(Hibernate.isInitialized(found.get(0).getTasks())).isTrue();
-        assertThat(found.get(0).getTasks()).hasSize(2).allSatisfy(t ->
-                assertThat(t.getAssignedUser().getId()).isEqualTo(alice.getId()));
+        assertThat(found.get(0).getTasks()).hasSize(3);
         assertThat(found.get(0).getTasks()).extracting(Task::getId).contains(matching.getId());
         assertThat(userService.findProjectsWithAssignedTasks(null)).isEmpty();
     }
@@ -423,6 +424,37 @@ class RepositoryQueryDerivationTest {
     private List<CalendarEvent> range(Long creatorId, LocalDateTime from, LocalDateTime to) {
         return events.findByCreator_IdAndCreatorIsNotNullAndEventDateBetweenOrCreator_IdAndCreatorIsNotNullAndEndDateBetween(
                 creatorId, from, to, creatorId, from, to);
+    }
+
+    @Test
+    void teamProjectMembershipQueryUsesPersistedMembersWithoutDuplicatesOrTruncatedTaskCollections() {
+        Team sharedTeam = team(alice, List.of(alice, bob));
+        Project sharedProject = project(alice, sharedTeam);
+        Task completed = task(sharedProject, alice);
+        completed.setStatus(Task.TaskStatus.DONE);
+        task(sharedProject, bob);
+        project(alice, null);
+        Team creatorOnlyTeam = team(alice, List.of());
+        Project creatorOnlyProject = project(bob, creatorOnlyTeam);
+        project(bob, team(bob, List.of(bob)));
+        entityManager.flush();
+        entityManager.clear();
+
+        List<Project> visible = projects.findByTeamMembership(alice.getId());
+        assertThat(visible).extracting(Project::getId)
+                .containsExactlyInAnyOrder(sharedProject.getId(), creatorOnlyProject.getId());
+        Project loaded = visible.stream().filter(p -> p.getId().equals(sharedProject.getId())).findFirst().orElseThrow();
+        assertThat(Hibernate.isInitialized(loaded.getTasks())).isTrue();
+        assertThat(loaded.getTotalTasks()).isEqualTo(2);
+        assertThat(loaded.getProgress()).isEqualTo(50);
+        assertThat(projects.findByTeamMembership(null)).isEmpty();
+
+        teams.findWithMembersByIdAndIdIsNotNull(sharedTeam.getId()).orElseThrow().getMembers()
+                .removeIf(user -> user.getId().equals(bob.getId()));
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(projects.findByTeamMembership(bob.getId())).extracting(Project::getId)
+                .doesNotContain(sharedProject.getId());
     }
 
     private CalendarEvent event(User creator, String type, Long projectId, LocalDateTime from, LocalDateTime to) {

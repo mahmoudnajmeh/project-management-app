@@ -83,6 +83,10 @@ public class Task {
     public LocalDateTime getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
 
+    public boolean isOverdue() {
+        return status != TaskStatus.DONE && dueDate != null && dueDate.isBefore(LocalDateTime.now());
+    }
+
     @JsonProperty("project")
     public ProjectJson getProjectJson() {
         if (project == null) return null;

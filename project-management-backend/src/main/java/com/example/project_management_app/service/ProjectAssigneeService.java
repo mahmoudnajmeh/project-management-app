@@ -46,6 +46,12 @@ public class ProjectAssigneeService {
             }
         }
 
+        for (var task : project.getTasks()) {
+            if (task.getAssignedUser() != null) {
+                eligible.put(task.getAssignedUser().getId(), task.getAssignedUser());
+            }
+        }
+
         if (!eligible.containsKey(currentUser.getId())) {
             throw new org.springframework.security.access.AccessDeniedException("Not a member of this project");
         }
@@ -54,6 +60,12 @@ public class ProjectAssigneeService {
     }
 
     public void validateAssignee(Long projectId, Long assignedUserId) {
+        Project project = projectRepository.findById(projectId)
+                .orElseThrow(() -> new IllegalArgumentException("Project not found"));
+        if (project.getTeam() != null && (project.getCreatedBy() == null
+                || !project.getCreatedBy().getId().equals(accountService.getCurrentUser().getId()))) {
+            throw new org.springframework.security.access.AccessDeniedException("Only the project owner can assign project tasks");
+        }
         if (assignedUserId == null || getEligibleUsers(projectId).stream()
                 .noneMatch(user -> user.getId().equals(assignedUserId))) {
             throw new org.springframework.security.access.AccessDeniedException("Assignee is not part of this project");

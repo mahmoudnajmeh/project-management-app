@@ -15,6 +15,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.time.LocalDateTime;
 import java.util.HashMap;
@@ -24,6 +28,11 @@ import java.util.Map;
 @Service
 @Transactional
 public class NotificationService {
+
+    private static final Logger logger = LoggerFactory.getLogger(NotificationService.class);
+
+    @Autowired
+    private EmailService emailService;
 
     @Autowired
     private EntityManager entityManager;
@@ -59,8 +68,30 @@ public class NotificationService {
 
         sendRealTimeNotification(user.getId(), savedNotification);
         sendUnreadCountNotification(user.getId());
+        sendEmailAfterCommit(user.getEmail(), content);
 
         return savedNotification;
+    }
+
+    private void sendEmailAfterCommit(String recipient, String content) {
+        Runnable delivery = () -> {
+            try {
+                emailService.sendNotificationEmail(recipient, content);
+            } catch (Exception e) {
+                logger.warn("Notification email delivery failed ({})", e.getClass().getSimpleName());
+            }
+        };
+        if (TransactionSynchronizationManager.isActualTransactionActive()
+                && TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    delivery.run();
+                }
+            });
+        } else {
+            delivery.run();
+        }
     }
 
     public void createNotificationForUsers(List<User> users, String content, String type,

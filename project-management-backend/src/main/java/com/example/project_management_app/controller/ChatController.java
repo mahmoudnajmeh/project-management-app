@@ -2,19 +2,22 @@
 
     import com.example.project_management_app.dto.ChatMessage;
     import com.example.project_management_app.service.ChatService;
+    import com.example.project_management_app.service.PresenceService;
+    import com.example.project_management_app.service.AccountService;
     import org.slf4j.Logger;
     import org.slf4j.LoggerFactory;
     import org.springframework.beans.factory.annotation.Autowired;
     import org.springframework.http.ResponseEntity;
     import org.springframework.messaging.handler.annotation.MessageMapping;
     import org.springframework.messaging.handler.annotation.Payload;
+    import org.springframework.messaging.handler.annotation.Header;
     import org.springframework.messaging.simp.SimpMessagingTemplate;
     import org.springframework.security.core.Authentication;
+    import org.springframework.security.access.AccessDeniedException;
     import org.springframework.web.bind.annotation.*;
 
     import java.security.Principal;
     import java.time.LocalDateTime;
-    import java.util.HashMap;
     import java.util.List;
     import java.util.Map;
     import java.util.concurrent.ConcurrentHashMap;
@@ -35,6 +38,27 @@
 
         @Autowired
         private ChatService chatService;
+
+        @Autowired
+        private PresenceService presenceService;
+
+        @Autowired
+        private AccountService accountService;
+
+        public record ConversationView(Long receiverId, Boolean active) {}
+
+        @MessageMapping("/chat.view")
+        public void viewConversation(@Payload ConversationView view, @Header("simpSessionId") String sessionId,
+                                     Principal principal) {
+            if (view.active() == null) {
+                throw new IllegalArgumentException("Conversation active state is required");
+            }
+            if (presenceService.viewConversation(sessionId, principal, view.receiverId(), view.active())) {
+                Authentication authentication = (Authentication) principal;
+                com.example.project_management_app.entity.User user = (com.example.project_management_app.entity.User) authentication.getPrincipal();
+                chatService.markMessagesAsRead(user.getId(), view.receiverId());
+            }
+        }
 
         @MessageMapping("/chat.send")
         public void sendMessage(@Payload ChatMessage chatMessage, Principal principal) {
@@ -79,8 +103,6 @@
                         "/queue/messages",
                         savedMessage
                 );
-
-                sendUnreadCountNotification(chatMessage.getReceiverId());
 
             } catch (Exception e) {
                 logger.error("Error sending message: {}", e.getMessage());
@@ -130,19 +152,7 @@
                 Authentication auth = (Authentication) principal;
                 com.example.project_management_app.entity.User user = (com.example.project_management_app.entity.User) auth.getPrincipal();
 
-                chatMessage.setSenderId(user.getId());
-                chatMessage.setSenderName(user.getUsername());
-                chatMessage.setTimestamp(LocalDateTime.now());
-
                 chatService.markMessagesAsRead(user.getId(), chatMessage.getReceiverId());
-
-                messagingTemplate.convertAndSendToUser(
-                        chatMessage.getReceiverId().toString(),
-                        "/queue/read",
-                        chatMessage
-                );
-
-                sendUnreadCountNotification(user.getId());
 
             } catch (Exception e) {
                 logger.error("Error sending read receipt: {}", e.getMessage());
@@ -153,12 +163,17 @@
         public ResponseEntity<List<ChatMessage>> getConversation(
                 @PathVariable Long user1Id,
                 @PathVariable Long user2Id) {
+            Long currentUserId = accountService.getCurrentUser().getId();
+            if (!currentUserId.equals(user1Id) && !currentUserId.equals(user2Id)) {
+                throw new AccessDeniedException("Conversation access requires a participant");
+            }
             List<ChatMessage> conversation = chatService.getConversation(user1Id, user2Id);
             return ResponseEntity.ok(conversation);
         }
 
         @GetMapping("/unread/{userId}")
         public ResponseEntity<Long> getUnreadCount(@PathVariable Long userId) {
+            requireCurrentUser(userId);
             Long count = chatService.getUnreadCount(userId);
             return ResponseEntity.ok(count);
         }
@@ -167,6 +182,7 @@
         public ResponseEntity<Long> getUnreadCountFromUser(
                 @PathVariable Long receiverId,
                 @PathVariable Long senderId) {
+            requireCurrentUser(receiverId);
             Long count = chatService.getUnreadCountFromUser(receiverId, senderId);
             return ResponseEntity.ok(count);
         }
@@ -175,28 +191,21 @@
         public ResponseEntity<?> markAsRead(
                 @PathVariable Long receiverId,
                 @PathVariable Long senderId) {
+            requireCurrentUser(receiverId);
             chatService.markMessagesAsRead(receiverId, senderId);
             return ResponseEntity.ok().build();
         }
 
         @GetMapping("/messages/unread/{userId}")
         public ResponseEntity<List<ChatMessage>> getUnreadMessages(@PathVariable Long userId) {
+            requireCurrentUser(userId);
             List<ChatMessage> messages = chatService.getUnreadMessages(userId);
             return ResponseEntity.ok(messages);
         }
 
-        private void sendUnreadCountNotification(Long userId) {
-            Long unreadCount = chatService.getUnreadCount(userId);
-
-            Map<String, Object> notification = new HashMap<>();
-            notification.put("type", "UNREAD_COUNT");
-            notification.put("count", unreadCount);
-            notification.put("timestamp", LocalDateTime.now());
-
-            messagingTemplate.convertAndSendToUser(
-                    userId.toString(),
-                    "/queue/notifications",
-                    notification
-            );
+        private void requireCurrentUser(Long userId) {
+            if (!accountService.getCurrentUser().getId().equals(userId)) {
+                throw new AccessDeniedException("Chat read state belongs to the authenticated user");
+            }
         }
     }

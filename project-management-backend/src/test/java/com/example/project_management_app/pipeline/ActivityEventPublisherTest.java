@@ -6,21 +6,28 @@ import com.example.project_management_app.pipeline.event.ActivityEventPublisher;
 import com.example.project_management_app.pipeline.kafka.ActivityEventProducer;
 import com.example.project_management_app.pipeline.model.UserActivityEvent;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.springframework.core.task.TaskExecutor;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.ArgumentMatchers.any;
 
 @ExtendWith(MockitoExtension.class)
 class ActivityEventPublisherTest {
 
     @Mock
     private ActivityEventProducer activityEventProducer;
+
+    @Mock
+    private TaskExecutor taskExecutor;
 
     @Mock
     private Task task;
@@ -30,6 +37,14 @@ class ActivityEventPublisherTest {
 
     @InjectMocks
     private ActivityEventPublisher publisher;
+
+    @BeforeEach
+    void executePublication() {
+        doAnswer(invocation -> {
+            invocation.getArgument(0, Runnable.class).run();
+            return null;
+        }).when(taskExecutor).execute(any(Runnable.class));
+    }
 
     @Test
     void taskCreatedIsSentToKafkaProducer() {

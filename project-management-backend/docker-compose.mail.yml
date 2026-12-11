@@ -1,0 +1,8 @@
+services:
+  greenmail:
+    image: greenmail/standalone:2.1.17
+    environment:
+      GREENMAIL_OPTS: -Dgreenmail.smtp.hostname=0.0.0.0 -Dgreenmail.smtp.port=1025 -Dgreenmail.api.hostname=0.0.0.0 -Dgreenmail.api.port=8025 -Dgreenmail.auth.disabled
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"

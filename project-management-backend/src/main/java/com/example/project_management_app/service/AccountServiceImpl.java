@@ -7,6 +7,7 @@ import com.example.project_management_app.repository.PasswordResetTokenRepositor
 import com.example.project_management_app.repository.UserRepository;
 import com.example.project_management_app.util.JwtUtil;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -45,6 +46,9 @@ public class AccountServiceImpl implements AccountService {
 
     @Autowired
     private EmailService emailService;
+
+    @Value("${app.invitation.base-url:http://localhost:3000}")
+    private String applicationBaseUrl = "http://localhost:3000";
 
     @Override
     public User registerUser(UserDto userDto) {
@@ -221,7 +225,7 @@ public class AccountServiceImpl implements AccountService {
         PasswordResetToken resetToken = new PasswordResetToken(token, user);
         passwordResetTokenRepository.save(resetToken);
 
-        String resetLink = "http://localhost:3000/reset-password?token=" + token;
+        String resetLink = applicationBaseUrl.replaceAll("/+$", "") + "/reset-password?token=" + token;
 
         try {
             emailService.sendPasswordResetEmail(user.getEmail(), resetLink, user.getFirstName());

@@ -8,8 +8,9 @@ public class InvitationRequest {
     @Email
     private String email;
 
-    @NotBlank
     private String role;
+
+    private Long teamId;
 
     public InvitationRequest() {}
 
@@ -33,4 +34,7 @@ public class InvitationRequest {
     public void setRole(String role) {
         this.role = role;
     }
+
+    public Long getTeamId() { return teamId; }
+    public void setTeamId(Long teamId) { this.teamId = teamId; }
 }

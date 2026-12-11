@@ -9,9 +9,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 
 @RestController
 @RequestMapping("/api/projects")
@@ -38,6 +41,10 @@ public class ProjectController {
                             task.getAssignedUser().getId().equals(currentUser.getId()));
 
             boolean hasAccess = isCreator || isAssignedToTasks;
+            if (!hasAccess && project.getTeam() != null) {
+                hasAccess = projectService.getProjectMembers(id).stream()
+                        .anyMatch(member -> member.getId().equals(currentUser.getId()));
+            }
 
             if (!hasAccess) {
                 logger.warn("Access denied for user {} to project {}", currentUser.getId(), id);
@@ -46,6 +53,8 @@ public class ProjectController {
 
             logger.info("User {} accessed project {}", currentUser.getId(), id);
             return ResponseEntity.ok(project);
+        } catch (AccessDeniedException e) {
+            return ResponseEntity.status(403).body("Access denied");
         } catch (RuntimeException e) {
             if (e.getMessage().contains("not found")) {
                 return ResponseEntity.status(404).body("Project not found");
@@ -81,6 +90,8 @@ public class ProjectController {
         try {
             Project project = projectService.createProject(projectDto);
             return ResponseEntity.ok(project);
+        } catch (AccessDeniedException e) {
+            return ResponseEntity.status(403).body(e.getMessage());
         } catch (Exception e) {
             return ResponseEntity.status(500).body("Server error: " + e.getMessage());
         }
@@ -91,6 +102,8 @@ public class ProjectController {
         try {
             Project project = projectService.updateProject(id, projectDto);
             return ResponseEntity.ok(project);
+        } catch (AccessDeniedException e) {
+            return ResponseEntity.status(403).body(e.getMessage());
         } catch (RuntimeException e) {
             return ResponseEntity.status(400).body(e.getMessage());
         } catch (Exception e) {
@@ -118,5 +131,27 @@ public class ProjectController {
         } catch (Exception e) {
             return ResponseEntity.status(500).body("Server error");
         }
+    }
+
+    @PutMapping("/{projectId}/team/{teamId}")
+    public ResponseEntity<Project> associateTeam(@PathVariable Long projectId, @PathVariable Long teamId) {
+        return ResponseEntity.ok(projectService.setProjectTeam(projectId, teamId));
+    }
+
+    @DeleteMapping("/{projectId}/team")
+    public ResponseEntity<Project> removeTeam(@PathVariable Long projectId) {
+        return ResponseEntity.ok(projectService.setProjectTeam(projectId, null));
+    }
+
+    @GetMapping("/{projectId}/members")
+    public ResponseEntity<List<Map<String, Object>>> getProjectMembers(@PathVariable Long projectId) {
+        return ResponseEntity.ok(projectService.getProjectMembers(projectId).stream().map(user -> {
+            Map<String, Object> member = new HashMap<>();
+            member.put("id", user.getId());
+            member.put("username", user.getUsername());
+            member.put("firstName", user.getFirstName());
+            member.put("lastName", user.getLastName());
+            return member;
+        }).toList());
     }
 }

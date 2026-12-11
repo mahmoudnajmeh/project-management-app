@@ -3,6 +3,7 @@ package com.example.project_management_app.service;
 
 import com.example.project_management_app.dto.ProjectDto;
 import com.example.project_management_app.entity.Project;
+import com.example.project_management_app.entity.User;
 
 import java.util.List;
 
@@ -28,4 +29,6 @@ public interface ProjectService {
     List<Project> getAllProjects();
     List<Project> getProjectsByUser();
     List<Project> searchProjects(String name);
+    Project setProjectTeam(Long projectId, Long teamId);
+    List<User> getProjectMembers(Long projectId);
 }

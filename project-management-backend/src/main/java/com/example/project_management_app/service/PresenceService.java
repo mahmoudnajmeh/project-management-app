@@ -13,6 +13,8 @@ import org.springframework.web.socket.messaging.SessionConnectedEvent;
 import org.springframework.web.socket.messaging.SessionDisconnectEvent;
 
 import java.security.Principal;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.HashMap;
@@ -28,7 +30,11 @@ public class PresenceService {
     private final SimpMessagingTemplate messagingTemplate;
     private final Map<String, User> sessions = new HashMap<>();
     private final Map<Long, Set<String>> userSessions = new HashMap<>();
+    private final Map<String, ConversationView> conversationViews = new HashMap<>();
+    private Clock clock = Clock.systemUTC();
     private long revision;
+
+    private record ConversationView(Long peerId, Instant expiresAt) {}
 
     public PresenceService(UserService userService, SimpMessagingTemplate messagingTemplate) {
         this.userService = userService;
@@ -56,6 +62,7 @@ public class PresenceService {
     }
 
     public synchronized void disconnected(String sessionId) {
+        conversationViews.remove(sessionId);
         User user = sessions.remove(sessionId);
         if (user == null) {
             return;
@@ -66,6 +73,32 @@ public class PresenceService {
             userSessions.remove(user.getId());
             publishActivity(user, false);
         }
+    }
+
+    public synchronized boolean viewConversation(String sessionId, Principal principal, Long peerId, boolean active) {
+        User user = authenticatedUser(principal);
+        User sessionUser = sessions.get(sessionId);
+        if (sessionUser == null || !sessionUser.getId().equals(user.getId())) {
+            throw new AccessDeniedException("Conversation view requires the authenticated WebSocket session");
+        }
+        if (!active) {
+            conversationViews.remove(sessionId);
+            return false;
+        }
+        if (peerId == null || peerId <= 0) {
+            throw new IllegalArgumentException("Conversation receiver is required");
+        }
+        Instant now = clock.instant();
+        ConversationView previous = conversationViews.put(sessionId, new ConversationView(peerId, now.plusSeconds(45)));
+        return previous == null || !previous.peerId().equals(peerId) || !previous.expiresAt().isAfter(now);
+    }
+
+    public synchronized boolean isViewingConversation(Long userId, Long peerId) {
+        Instant now = clock.instant();
+        conversationViews.values().removeIf(view -> !view.expiresAt().isAfter(now));
+        return userSessions.getOrDefault(userId, Set.of()).stream()
+                .map(conversationViews::get)
+                .anyMatch(view -> view != null && view.peerId().equals(peerId));
     }
 
     public synchronized void activity(Principal principal) {

@@ -21,8 +21,10 @@ public class DashboardAnalyticsController {
     public Map<String, Object> getDashboardSummary() {
         String tasksSql = """
             SELECT 
+                COUNT(*) as total,
                 COUNT(CASE WHEN status = 'DONE' THEN 1 END) as completed,
                 COUNT(CASE WHEN status = 'IN_PROGRESS' THEN 1 END) as in_progress,
+                COUNT(CASE WHEN status = 'REVIEW' THEN 1 END) as review,
                 COUNT(CASE WHEN status = 'TODO' THEN 1 END) as todo,
                 COUNT(CASE WHEN due_date < NOW() AND status != 'DONE' THEN 1 END) as overdue
             FROM tasks

@@ -1,6 +1,10 @@
 package com.example.project_management_app.controller;
 
 import com.example.project_management_app.entity.Team;
+import com.example.project_management_app.entity.TeamInvitation;
+import com.example.project_management_app.dto.InvitationRequest;
+import jakarta.validation.Valid;
+import org.springframework.web.server.ResponseStatusException;
 import com.example.project_management_app.service.FileStorageService;
 import com.example.project_management_app.service.TeamService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -106,9 +110,26 @@ public class TeamController {
         try {
             Team team = teamService.addMemberToTeam(teamId, userId);
             return ResponseEntity.ok(team);
+        } catch (ResponseStatusException e) {
+            return ResponseEntity.status(e.getStatusCode()).body(Map.of("error", e.getReason()));
         } catch (RuntimeException e) {
             return ResponseEntity.status(403).body(Map.of("error", e.getMessage()));
         }
+    }
+
+    @PostMapping("/{teamId}/invitations")
+    public ResponseEntity<TeamInvitation> inviteMember(@PathVariable Long teamId, @Valid @RequestBody InvitationRequest request) throws Exception {
+        return ResponseEntity.ok(teamService.inviteMember(teamId, request.getEmail()));
+    }
+
+    @GetMapping("/invitations")
+    public ResponseEntity<List<TeamInvitation>> getMyInvitations() {
+        return ResponseEntity.ok(teamService.getMyInvitations());
+    }
+
+    @PostMapping("/{teamId}/invitations/accept")
+    public ResponseEntity<Team> acceptInvitation(@PathVariable Long teamId, @RequestBody Map<String, String> request) {
+        return ResponseEntity.ok(teamService.acceptInvitation(teamId, request.get("token")));
     }
 
     @DeleteMapping("/{teamId}/members/{userId}")

@@ -47,6 +47,7 @@ class CalendarAuthorizationIntegrationTest {
     @Autowired private TeamRepository teams;
     @Autowired private UserRepository users;
     @MockBean private AccountService accountService;
+    @MockBean private EmailService emailService;
     @MockBean private SimpMessagingTemplate messagingTemplate;
 
     private User creator;

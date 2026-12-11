@@ -8,6 +8,7 @@ import jakarta.validation.constraints.NotBlank;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.ArrayList;
 
 @Entity
 @Table(name = "projects")
@@ -42,7 +43,7 @@ public class Project {
 
     @OneToMany(mappedBy = "project", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
     @JsonIgnore
-    private List<Task> tasks;
+    private List<Task> tasks = new ArrayList<>();
 
     @PrePersist
     protected void onCreate() {
@@ -106,9 +107,27 @@ public class Project {
 
     public Team getTeam() { return team; }
     public void setTeam(Team team) { this.team = team; }
+    public Long getTeamId() { return team == null ? null : team.getId(); }
 
+    @JsonProperty("tasks")
     public List<Task> getTasks() { return tasks; }
     public void setTasks(List<Task> tasks) { this.tasks = tasks; }
+
+    public int getTotalTasks() {
+        return tasks == null ? 0 : tasks.size();
+    }
+
+    public long getCompletedTasks() {
+        return tasks == null ? 0 : tasks.stream().filter(task -> task.getStatus() == Task.TaskStatus.DONE).count();
+    }
+
+    public long getOverdueTasks() {
+        return tasks == null ? 0 : tasks.stream().filter(Task::isOverdue).count();
+    }
+
+    public int getProgress() {
+        return getTotalTasks() == 0 ? 0 : (int) Math.round(100.0 * getCompletedTasks() / getTotalTasks());
+    }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public static class UserJson {
