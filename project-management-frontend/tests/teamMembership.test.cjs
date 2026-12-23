@@ -7,7 +7,7 @@ const ts = require('typescript');
 
 function load(file, imports = {}) {
   const context = {
-    exports: {}, console,
+    exports: {}, console, window: { scrollTo() {} },
     require(name) {
       if (name in imports) return imports[name];
       if (['react/jsx-runtime', 'zod'].includes(name)) return require(name);
@@ -252,28 +252,39 @@ test('project details show accepted members without tasks and reserve management
     const project = { id: 7, name: 'Team project', createdBy: { id: 1 }, tasks: [] };
     const membership = [{ id: 1, username: 'owner' }, { id: 2, username: 'accepted-member', firstName: 'Accepted', lastName: 'Member' }];
     const calls = [];
+    let projectId = '7';
+    const profiles = [{ id: 1, profilePictureUrl: 'https://lh3.googleusercontent.com/owner?sz=128' }, { id: 2, profilePictureFileName: 'uploaded.png' }];
     const render = renderer('components/projects/ProjectDetails.tsx', {
-      '../../hooks/usePersistentState': { usePersistentState: () => ['team', () => {}] },
-      '../../utils/uiPreferences': { oneOf() {} }, '../../utils/profilePicture': { getProfilePictureUrl: () => null },
-      'react-router-dom': { useParams: () => ({ id: '7' }), useNavigate: () => () => {} },
+      '../../utils/profilePicture': { getProfilePictureUrl: profile => profile.profilePictureUrl || (profile.profilePictureFileName ? `/api/users/profile-picture/${profile.profilePictureFileName}` : null) },
+      '../../hooks/useTeamMembership': { useTeamMembership: () => ({ members: profiles }) },
+      'react-router-dom': { useParams: () => ({ id: projectId }), useLocation: () => ({ key: projectId }), useNavigate: () => () => {} },
       '../../hooks/useAuth': { useAuth: () => ({ user: { id: userId } }) },
       '@tanstack/react-query': { useQuery: options => {
         options.queryFn();
         return { data: membership };
       } },
       '../../api/projects': { projectsApi: {
-        getById: async () => ({ data: project }),
+        getById: async id => ({ data: { ...project, id } }),
         getMembers: async id => { calls.push(id); return { data: membership }; },
       } },
       '../../api/tasks': { tasksApi: { getByProject: async () => ({ data: [] }) } },
       '../../hooks/useToast': { useToast: () => ({ success() {}, error() {} }) },
     });
     render(); await tick();
-    const tree = render();
+    let tree = render();
+    assert.ok(textOf(tree).includes('Timeline'));
+    find(tree, node => node.type === 'button' && textOf(node).startsWith('Team (')).props.onClick();
+    tree = render();
     assert.ok(calls.includes(7));
     assert.ok(textOf(tree).includes('Accepted Member'));
     assert.ok(textOf(tree).includes('0 tasks'));
+    assert.deepEqual(nodes(tree).filter(node => node.type === 'img').map(node => node.props.src), profiles.map(profile => profile.profilePictureUrl || `/api/users/profile-picture/${profile.profilePictureFileName}`));
     assert.equal(!!find(tree, node => node.type === 'Button' && textOf(node).includes('Edit Project')), userId === 1);
     assert.equal(!!find(tree, node => node.type === 'Button' && textOf(node) === 'Delete'), userId === 1);
+    projectId = '8';
+    render(); await tick();
+    tree = render();
+    assert.ok(textOf(tree).includes('Timeline'));
+    assert.equal(textOf(tree).includes('2 people working on this project'), false);
   }
 });

@@ -1,10 +1,9 @@
-import { usePersistentState } from '../../hooks/usePersistentState';
-import { oneOf } from '../../utils/uiPreferences';
 import { getProfilePictureUrl } from '../../utils/profilePicture';
 import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { Calendar, ChevronLeft, Edit, Trash2, CheckCircle, MoreVertical } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
+import { useTeamMembership } from '../../hooks/useTeamMembership';
 import { useQuery } from '@tanstack/react-query';
 import { projectsApi } from '../../api/projects';
 import { tasksApi } from '../../api/tasks';
@@ -17,7 +16,9 @@ import Modal from '../common/Modal';
 const ProjectDetails: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { key: navigationKey } = useLocation();
   const { user } = useAuth();
+  const { members: memberProfiles } = useTeamMembership(user);
   const membersQuery = useQuery({
     queryKey: ['project-members', id],
     enabled: !!id,
@@ -28,7 +29,7 @@ const ProjectDetails: React.FC = () => {
   const [project, setProject] = useState<any>(null);
   const [tasks, setTasks] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [activeTab, setActiveTab] = usePersistentState<'overview' | 'tasks' | 'team'>(`projects.${id}.tab`, 'overview', oneOf(['overview', 'tasks', 'team']));
+  const [activeTab, setActiveTab] = useState<'overview' | 'tasks' | 'team'>('overview');
   const [isDeleting, setIsDeleting] = useState(false);
   const [isConfirmDeleteModalOpen, setIsConfirmDeleteModalOpen] = useState(false);
 
@@ -46,8 +47,13 @@ const ProjectDetails: React.FC = () => {
       return;
     }
     
+    setActiveTab('overview');
     fetchProjectDetails(projectId);
-  }, [id]);
+  }, [id, navigationKey]);
+
+  useEffect(() => {
+    if (!isLoading) window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  }, [id, navigationKey, isLoading]);
 
   const fetchProjectDetails = async (projectId: number) => {
     try {
@@ -153,7 +159,8 @@ const ProjectDetails: React.FC = () => {
       lg: 'h-12 w-12 text-base'
     };
     
-    const profilePictureUrl = getProfilePictureUrl(user);
+    const profile = memberProfiles.find(member => member.id === user?.id) ?? user;
+    const profilePictureUrl = getProfilePictureUrl(profile);
     
     if (profilePictureUrl) {
       return (
