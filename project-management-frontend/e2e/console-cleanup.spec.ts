@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Client } from '@stomp/stompjs';
-import { test, expect } from '@playwright/test';
+import { test, expect, type WebSocket as PlaywrightWebSocket } from '@playwright/test';
 
 test.use({ channel: 'chrome', trace: 'off', screenshot: 'off', video: 'off' });
 
@@ -28,7 +28,7 @@ test('team photos, sign-in, chat and notifications work without unload warnings'
   let senderClient: Client | undefined;
   const logs: string[] = [];
   const photoRequests: string[] = [];
-  const subscriptions: string[] = [];
+  const connections: { socket: PlaywrightWebSocket; subscribed: boolean; ready: boolean }[] = [];
   const incoming: string[] = [];
   const unloadWarnings: { text: string; url: string }[] = [];
   page.on('console', message => {
@@ -37,8 +37,21 @@ test('team photos, sign-in, chat and notifications work without unload warnings'
   });
   page.on('request', req => { if (/\/teams\/\d+\/photo$/.test(req.url())) photoRequests.push(req.url()); });
   page.on('websocket', socket => {
-    socket.on('framesent', frame => { if (String(frame.payload).includes('/user/queue/notifications')) subscriptions.push(socket.url()); });
-    socket.on('framereceived', frame => incoming.push(String(frame.payload)));
+    if (new URL(socket.url()).pathname !== '/ws/websocket') return;
+    const connection = { socket, subscribed: false, ready: false };
+    connections.push(connection);
+    socket.on('framesent', frame => {
+      if (String(frame.payload).includes('/user/queue/notifications')) connection.subscribed = true;
+    });
+    socket.on('framereceived', frame => {
+      const payload = String(frame.payload);
+      incoming.push(payload);
+      if (!connection.subscribed || !payload.startsWith('MESSAGE')) return;
+      const body = payload.split('\n\n')[1]?.replace(/\u0000$/, '');
+      if (!body) return;
+      const message = JSON.parse(body);
+      if (message.type === 'SNAPSHOT') connection.ready = true;
+    });
   });
   await page.addInitScript(() => {
     const sockets: WebSocket[] = [];
@@ -90,7 +103,7 @@ test('team photos, sign-in, chat and notifications work without unload warnings'
     await page.getByRole('button', { name: /All Members/ }).click();
     await page.getByRole('button', { name: /My Teams/ }).click();
     expect(photoRequests.filter(url => url.endsWith(`/teams/${teams[0].id}/photo`))).toHaveLength(0);
-    await expect.poll(() => subscriptions.length).toBeGreaterThan(0);
+    await expect.poll(() => connections.some(connection => connection.ready && !connection.socket.isClosed())).toBe(true);
 
     senderClient = new Client({ brokerURL: 'ws://localhost:8080/ws/websocket', connectHeaders: { Authorization: `Bearer ${sender.token}` }, reconnectDelay: 0 });
     await new Promise<void>((resolve, reject) => {
@@ -105,13 +118,23 @@ test('team photos, sign-in, chat and notifications work without unload warnings'
       await expect.poll(async () => Number(await page.getByRole('banner').getByRole('button', { name: 'Notifications', exact: true }).innerText())).toBe(count);
     }
     await send(`Before reconnect ${suffix}`, 1);
-    const before = subscriptions.length;
-    await page.evaluate(() => {
+    const originalConnection = connections.at(-1)!;
+    const documentStartedAt = await page.evaluate(() => performance.timeOrigin);
+    const closedSockets = await page.evaluate(() => {
       const sockets = (window as unknown as { projectflowTestSockets: WebSocket[] }).projectflowTestSockets;
-      sockets.filter(socket => socket.readyState === WebSocket.OPEN).forEach(socket => socket.close());
+      const chatSockets = sockets.filter(socket => new URL(socket.url).pathname === '/ws/websocket' && socket.readyState === WebSocket.OPEN);
+      chatSockets.forEach(socket => socket.close());
+      return chatSockets.length;
     });
-    await expect.poll(() => subscriptions.length, { timeout: 20_000 }).toBeGreaterThan(before);
+    expect(closedSockets).toBe(1);
+    await expect.poll(() => originalConnection.socket.isClosed()).toBe(true);
+    await expect.poll(() => {
+      const connection = connections.at(-1);
+      return connection !== originalConnection && connection?.ready && !connection.socket.isClosed();
+    }, { timeout: 20_000 }).toBe(true);
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentStartedAt);
     await send(`After reconnect ${suffix}`, 2);
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentStartedAt);
     await page.getByRole('button', { name: /All Members/ }).click();
     const member = page.locator('div.rounded-lg.border').filter({ has: page.getByRole('heading', { name: 'Console sender', exact: true }) });
     await member.getByRole('button', { name: 'Message', exact: true }).click();
@@ -124,7 +147,7 @@ test('team photos, sign-in, chat and notifications work without unload warnings'
     }).toBe(true);
     expect(logs.some(message => /ProtectedRoute - Final check|Layout mounted, AI Assistant should be visible/.test(message))).toBe(false);
     expect(unloadWarnings).toHaveLength(0);
-    expect(subscriptions.every(url => new URL(url).pathname === '/ws/websocket')).toBe(true);
+    expect(connections.at(-1)?.socket.isClosed()).toBe(false);
     console.log(JSON.stringify({ photoRequests: photoRequests.length, missingPhotoRequests: 0, signIn: 'passed', assistant: 'passed', liveNotifications: 2, reconnect: 'passed', chat: 'passed', unloadWarnings }));
   } finally {
     await senderClient?.deactivate();
