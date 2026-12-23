@@ -17,9 +17,13 @@ declare global {
   }
 }
 
-test.use({ launchOptions: { args: ['--autoplay-policy=user-gesture-required'] } });
+test.use({ channel: 'chrome', trace: 'off', screenshot: 'off', video: 'off' });
 
 test('real incoming notifications respect saved volume, mute and reload without sounding history', async ({ page, request }) => {
+  const audioWarnings: string[] = [];
+  page.on('console', message => {
+    if (/AudioContext.*not allowed|autoplay/i.test(message.text())) audioWarnings.push(message.text());
+  });
   const api = 'http://localhost:8080/api';
   const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
   async function account(role: string) {
@@ -161,15 +165,15 @@ test('real incoming notifications respect saved volume, mute and reload without 
       }
     });
     await send();
-    expect((await measurement(initialCount + 2)).rms).toBeGreaterThan(0.01);
-    await page.getByRole('heading', { name: 'Notification Sounds' }).click();
-    expect(await count()).toBe(initialCount + 3);
+    expect(await count()).toBe(initialCount + 2);
+    await page.getByRole('button', { name: 'Enable notification sounds' }).click();
+    expect(await count()).toBe(initialCount + 2);
     await send();
-    expect((await measurement(initialCount + 3)).rms).toBeGreaterThan(0.01);
+    expect((await measurement(initialCount + 2)).rms).toBeGreaterThan(0.01);
     await page.getByRole('checkbox', { name: 'Play Sound' }).uncheck();
     await page.getByRole('button', { name: 'Save Notification Settings' }).click();
     await send();
-    expect(await count()).toBe(initialCount + 4);
+    expect(await count()).toBe(initialCount + 3);
     const mutedSubscription = subscribe();
     await page.reload();
     await mutedSubscription;
@@ -193,7 +197,8 @@ test('real incoming notifications respect saved volume, mute and reload without 
     expect((await measurement(0)).rms).toBeGreaterThan(0.01);
     const savedPreferences = await page.evaluate(() => JSON.parse(localStorage.getItem('notificationSettings') || '{}'));
     expect(savedPreferences).toEqual(existingPreferences);
-    console.log(JSON.stringify({ realIncomingNotifications: sent, normalRms: normal.rms, quietRms: quiet.rms, ratio: quiet.rms / normal.rms, automaticResume: 'passed', mute: 'passed', zeroVolume: 'passed', reload: 'passed' }));
+    expect(audioWarnings).toEqual([]);
+    console.log(JSON.stringify({ realIncomingNotifications: sent, normalRms: normal.rms, quietRms: quiet.rms, ratio: quiet.rms / normal.rms, interactionResume: 'passed', mute: 'passed', zeroVolume: 'passed', reload: 'passed' }));
   } finally {
     await client.deactivate();
     await request.post(`${api}/chat/read/${receiver.user.id}/${sender.user.id}`, {

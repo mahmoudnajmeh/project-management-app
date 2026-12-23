@@ -5,7 +5,7 @@ import { cn } from '../../utils/helpers';
 interface StatsCardProps {
   title: string;
   value: string;
-  change: string;
+  change?: string;
   icon: LucideIcon;
   color: 'primary' | 'success' | 'warning' | 'danger';
 }
@@ -31,7 +31,7 @@ const StatsCard: React.FC<StatsCardProps> = ({
     danger: 'text-red-600 dark:text-red-400',
   };
 
-  const isPositive = !change.startsWith('-');
+  const isPositive = !change?.startsWith('-');
 
   return (
     <div className="bg-white dark:bg-gray-800 rounded-lg shadow border border-gray-200 dark:border-gray-700 p-6">
@@ -48,20 +48,22 @@ const StatsCard: React.FC<StatsCardProps> = ({
           <Icon className="h-6 w-6" />
         </div>
       </div>
-      <div className="mt-4 flex items-center">
-        <span
-          className={cn(
-            'text-sm font-medium',
-            isPositive ? changeColors[color] : 'text-gray-600 dark:text-gray-400'
-          )}
-        >
-          {isPositive && '+'}
-          {change}
-        </span>
-        <span className="text-sm text-gray-500 dark:text-gray-400 ml-2">
-          from last period
-        </span>
-      </div>
+      {change !== undefined && (
+        <div className="mt-4 flex items-center">
+          <span
+            className={cn(
+              'text-sm font-medium',
+              isPositive ? changeColors[color] : 'text-gray-600 dark:text-gray-400'
+            )}
+          >
+            {isPositive && '+'}
+            {change}
+          </span>
+          <span className="text-sm text-gray-500 dark:text-gray-400 ml-2">
+            from last period
+          </span>
+        </div>
+      )}
     </div>
   );
 };

@@ -13,6 +13,7 @@ function fixture(values = new Map()) {
   let activated = false;
   let fetched = 0;
   const window = {
+    navigator: { userActivation: { isActive: false } },
     localStorage: {
       getItem: key => values.get(key) ?? null,
       setItem: (key, value) => values.set(key, value),
@@ -23,17 +24,17 @@ function fixture(values = new Map()) {
     },
     removeEventListener: (name, callback) => listeners.get(name)?.delete(callback),
     dispatchEvent: event => {
-      if (['pointerdown', 'pointerup', 'click', 'keydown', 'touchend'].includes(event.type)) activated = true;
       for (const callback of listeners.get(event.type) ?? []) callback(event);
     },
     AudioContext: class {
       state = 'suspended';
       destination = {};
       gain = { gain: { value: 1 }, connect() {} };
-      constructor() { contexts.push(this); }
+      constructor() { assert.ok(activated, 'AudioContext creation must occur during a trusted interaction'); contexts.push(this); }
       createGain() { return this.gain; }
       resume() {
-        if (blocked || !activated) return Promise.reject(Error('NotAllowedError'));
+        assert.ok(activated, 'AudioContext resume must occur during a trusted interaction');
+        if (blocked) return Promise.reject(Error('NotAllowedError'));
         this.state = 'running';
         return Promise.resolve();
       }
@@ -60,7 +61,14 @@ function fixture(values = new Map()) {
     }).outputText, context);
     return context.exports;
   };
-  return { sound: load(), load, window, values, contexts, started, listeners, block: value => { blocked = value; }, get fetched() { return fetched; } };
+  const gesture = (type = 'click', trusted = true, active = true) => {
+    activated = trusted && active;
+    window.navigator.userActivation.isActive = activated;
+    window.dispatchEvent({ type, isTrusted: trusted });
+    activated = false;
+    window.navigator.userActivation.isActive = false;
+  };
+  return { sound: load(), load, window, values, contexts, started, listeners, gesture, block: value => { blocked = value; }, get fetched() { return fetched; } };
 }
 
 test('sound defaults to 70%, restores legacy preferences and preserves unrelated saved preferences', () => {
@@ -89,7 +97,7 @@ test('local WAV playback unlocks on interaction, follows saved gain immediately 
   const player = f.sound.createNotificationSoundPlayer();
   await player.play();
   assert.equal(f.started.length, 0);
-  f.window.dispatchEvent(new Event('pointerdown'));
+  f.gesture();
   await player.play();
   assert.equal(f.started.length, 1);
   assert.equal(f.contexts[0].gain.gain.value, 0.7);
@@ -121,11 +129,11 @@ test('blocked audio is dropped without replay and a later gesture enables future
   const f = fixture();
   const player = f.sound.createNotificationSoundPlayer();
   f.block(true);
-  f.window.dispatchEvent(new Event('keydown'));
+  f.gesture('keydown');
   await player.play();
   assert.equal(f.started.length, 0);
   f.block(false);
-  f.window.dispatchEvent(new Event('keydown'));
+  f.gesture('keydown');
   assert.equal(f.started.length, 0);
   await player.play();
   assert.equal(f.started.length, 1);
@@ -141,7 +149,7 @@ test('unsupported audio and storage restrictions leave playback nonfatal and ret
   f.sound.saveSoundSettings({ enabled: true, volume: 70 });
   f.window.AudioContext = class { constructor() { throw Error('Audio unavailable'); } };
   const player = f.sound.createNotificationSoundPlayer();
-  f.window.dispatchEvent(new Event('pointerdown'));
+  f.gesture();
   await assert.doesNotReject(() => player.play());
   player.dispose();
 });
@@ -149,7 +157,7 @@ test('unsupported audio and storage restrictions leave playback nonfatal and ret
 test('default audio unlocks on ordinary sign-in clicks and remains ready when a notification session stops', async () => {
   const f = fixture();
   const application = f.sound.initializeNotificationAudio();
-  f.window.dispatchEvent(new Event('click'));
+  f.gesture();
   await application.play();
   assert.equal(f.started.length, 1);
   assert.equal(f.contexts[0].gain.gain.value, 0.7);
@@ -158,7 +166,12 @@ test('default audio unlocks on ordinary sign-in clicks and remains ready when a 
   assert.equal(f.sound.initializeNotificationAudio(), application);
   f.contexts[0].state = 'suspended';
   await application.play();
+  assert.equal(f.contexts[0].state, 'suspended');
+  assert.equal(f.started.length, 1);
+  f.gesture();
   assert.equal(f.contexts[0].state, 'running');
+  assert.equal(f.started.length, 1);
+  await application.play();
   assert.equal(f.started.length, 2);
   f.sound.disposeNotificationAudio();
 });
@@ -170,8 +183,10 @@ test('a blocked default notification exposes unlock state, without queuing histo
   const unsubscribe = f.sound.subscribeToNotificationAudio(() => changes.push(f.sound.isNotificationAudioBlocked()));
   await application.play();
   assert.equal(f.sound.isNotificationAudioBlocked(), true);
+  assert.equal(f.contexts.length, 0);
+  assert.equal(f.fetched, 0);
   assert.equal(f.started.length, 0);
-  f.window.dispatchEvent(new Event('click'));
+  f.gesture();
   await Promise.resolve();
   assert.equal(f.sound.isNotificationAudioBlocked(), false);
   assert.equal(f.started.length, 0);
@@ -196,4 +211,39 @@ test('the bundled original recording is sub-second PCM with a clean envelope and
   assert.ok(peak > 10000 && peak < 25000);
   assert.equal(wav.readInt16LE(44), 0);
   assert.ok(Math.abs(wav.readInt16LE(wav.length - 2)) <= 1);
+});
+
+test('synthetic events and trusted events without activation cannot create or resume audio', async () => {
+  const f = fixture();
+  const player = f.sound.initializeNotificationAudio();
+  await player.play();
+  f.gesture('click', false);
+  f.gesture('keydown', true, false);
+  f.gesture('pointerdown');
+  assert.equal(f.contexts.length, 0);
+  assert.equal(f.fetched, 0);
+  f.gesture('touchend');
+  await player.play();
+  assert.equal(f.contexts.length, 1);
+  assert.equal(f.started.length, 1);
+  f.contexts[0].state = 'suspended';
+  f.gesture('click', false);
+  await player.play();
+  assert.equal(f.contexts[0].state, 'suspended');
+  assert.equal(f.started.length, 1);
+  f.sound.disposeNotificationAudio();
+});
+
+test('muted and zero-volume preferences do not initialize audio on gestures or incoming notifications', async () => {
+  for (const settings of [{ enabled: false, volume: 70 }, { enabled: true, volume: 0 }]) {
+    const f = fixture(new Map([['sound', JSON.stringify(settings)]]));
+    const player = f.sound.initializeNotificationAudio();
+    f.gesture();
+    await player.play();
+    assert.equal(f.contexts.length, 0);
+    assert.equal(f.started.length, 0);
+    assert.equal(f.sound.isNotificationAudioBlocked(), false);
+    assert.deepEqual(JSON.parse(f.values.get('sound')), settings);
+    f.sound.disposeNotificationAudio();
+  }
 });

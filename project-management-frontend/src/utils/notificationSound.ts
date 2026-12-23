@@ -91,7 +91,10 @@ export function createNotificationSoundPlayer() {
     return context;
   };
 
-  const unlock = () => {
+  const unlock = (event: { isTrusted: boolean }) => {
+    if (!event.isTrusted || window.navigator.userActivation?.isActive === false) return;
+    const settings = readSoundSettings();
+    if (!settings.enabled || settings.volume === 0) return;
     try {
       const audio = prepare();
       if (!audio) return;
@@ -107,7 +110,7 @@ export function createNotificationSoundPlayer() {
     }
   };
 
-  const gestures = ['pointerdown', 'pointerup', 'click', 'keydown', 'touchend'];
+  const gestures = ['click', 'keydown', 'touchend'];
   for (const name of gestures) window.addEventListener(name, unlock, { passive: true, capture: true });
   window.addEventListener(settingsEvent, update);
   window.addEventListener('storage', handleStorage);
@@ -121,23 +124,10 @@ export function createNotificationSoundPlayer() {
         const request = generation;
         const settings = readSoundSettings();
         if (disposed || !settings.enabled || settings.volume === 0) return;
-        const audio = prepare();
-        if (!audio) return;
-        if (audio.state !== 'running') {
-          let timeout: ReturnType<typeof setTimeout> | undefined;
-          try {
-            await Promise.race([
-              audio.resume().catch(() => undefined),
-              new Promise<void>(resolve => { timeout = setTimeout(resolve, 350); }),
-            ]);
-          } finally {
-            if (timeout !== undefined) clearTimeout(timeout);
-          }
-          if (disposed || request !== generation) return;
-          if (audio.state !== 'running') {
-            setBlocked(true);
-            return;
-          }
+        const audio = context;
+        if (!audio || audio.state !== 'running') {
+          setBlocked(true);
+          return;
         }
         setBlocked(false);
         const buffer = await recording;
@@ -174,7 +164,7 @@ export function disposeNotificationAudio() {
 }
 
 export const isNotificationAudioBlocked = () => applicationPlayer?.blocked ?? false;
-export const enableNotificationAudio = () => initializeNotificationAudio().unlock();
+export const enableNotificationAudio = (event: { isTrusted: boolean }) => initializeNotificationAudio().unlock(event);
 
 export function subscribeToNotificationAudio(listener: () => void) {
   window.addEventListener(audioStateEvent, listener);

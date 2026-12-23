@@ -2,45 +2,46 @@ import React, { useState, useEffect } from 'react';
 
 interface TeamPhotoProps {
   teamId: number;
+  photoReference?: string | null;
   alt: string;
   className?: string;
 }
 
-const TeamPhoto: React.FC<TeamPhotoProps> = ({ teamId, alt, className }) => {
-  const [imageUrl, setImageUrl] = useState<string | null>(null);
+const TeamPhoto: React.FC<TeamPhotoProps> = ({ teamId, photoReference, alt, className }) => {
+  const [image, setImage] = useState<{ source: string; url: string } | null>(null);
+  const source = photoReference ? `${teamId}:${photoReference}` : null;
 
   useEffect(() => {
-    const fetchTeamPhoto = async () => {
-      const token = localStorage.getItem('token');
-      if (!token) return;
+    if (!source) return;
+    const token = localStorage.getItem('token');
+    if (!token) return;
+    const controller = new AbortController();
+    let objectUrl: string | undefined;
 
+    const fetchTeamPhoto = async () => {
       try {
         const response = await fetch(`/api/teams/${teamId}/photo`, {
-          headers: {
-            'Authorization': `Bearer ${token}`
-          }
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal,
         });
-        
-        if (response.ok) {
-          const blob = await response.blob();
-          const url = URL.createObjectURL(blob);
-          setImageUrl(url);
-        }
+        if (!response.ok) return;
+        const blob = await response.blob();
+        if (controller.signal.aborted) return;
+        objectUrl = URL.createObjectURL(blob);
+        setImage({ source, url: objectUrl });
       } catch (error) {
-        console.error('Error loading team photo:', error);
+        if (!controller.signal.aborted) console.error('Error loading team photo:', error);
       }
     };
 
-    fetchTeamPhoto();
-
+    void fetchTeamPhoto();
     return () => {
-      if (imageUrl) {
-        URL.revokeObjectURL(imageUrl);
-      }
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [teamId]);
+  }, [teamId, source]);
 
-  if (!imageUrl) {
+  if (!source || image?.source !== source) {
     return (
       <div className={`${className} bg-gradient-to-br from-primary-500 to-primary-700 flex items-center justify-center`}>
         <span className="text-white">Team</span>
@@ -48,7 +49,7 @@ const TeamPhoto: React.FC<TeamPhotoProps> = ({ teamId, alt, className }) => {
     );
   }
 
-  return <img src={imageUrl} alt={alt} className={className} />;
+  return <img src={image.url} alt={alt} className={className} onError={() => setImage(null)} />;
 };
 
 export default TeamPhoto;

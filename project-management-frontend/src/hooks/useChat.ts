@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
-import SockJS from 'sockjs-client';
 import { Client } from '@stomp/stompjs';
 import { useAuth } from './useAuth';
 import { connectPresence, disconnectPresence } from '../api/presence';
@@ -112,7 +111,7 @@ function connectShared(userId: number) {
   }
   connectedUserId = userId;
   const client = new Client({
-    webSocketFactory: () => new SockJS('http://localhost:8080/ws'),
+    brokerURL: 'ws://localhost:8080/ws/websocket',
     reconnectDelay: 5000,
     heartbeatIncoming: 10000,
     heartbeatOutgoing: 10000,

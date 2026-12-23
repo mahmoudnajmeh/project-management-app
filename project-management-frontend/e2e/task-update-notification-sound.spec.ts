@@ -8,13 +8,14 @@ declare global {
       states: string[];
       starts: { gain: number; rms: number; ended: boolean }[];
       resumes: string[];
+      activations: boolean[];
     };
   }
 }
 
 test.use({
-  trace: 'off', screenshot: 'off', video: 'off',
-  launchOptions: { args: ['--autoplay-policy=document-user-activation-required'], ignoreDefaultArgs: ['--mute-audio'] },
+  channel: 'chrome', trace: 'off', screenshot: 'off', video: 'off',
+  launchOptions: { ignoreDefaultArgs: ['--mute-audio'] },
 });
 
 for (const restored of [true, false]) {
@@ -58,7 +59,7 @@ test(`Profile B task updates and chat sound in ${restored ? 'restored' : 'freshl
   } : undefined });
   const profileB = await browser.newContext({ baseURL: 'http://localhost:3000' });
   await profileA.addInitScript(() => {
-    window.taskSoundTrace = { contexts: [], states: [], starts: [], resumes: [] };
+    window.taskSoundTrace = { contexts: [], states: [], starts: [], resumes: [], activations: [] };
     const graphs = new Map<AudioContext, { gain: GainNode; analyser: AnalyserNode }>();
     const createGain = AudioContext.prototype.createGain;
     AudioContext.prototype.createGain = function () {
@@ -66,6 +67,7 @@ test(`Profile B task updates and chat sound in ${restored ? 'restored' : 'freshl
       const analyser = this.createAnalyser();
       analyser.fftSize = 2048;
       window.taskSoundTrace.contexts.push(this);
+      window.taskSoundTrace.activations.push(navigator.userActivation.isActive);
       window.taskSoundTrace.states.push(this.state);
       const connect = gain.connect.bind(gain) as (node: AudioNode) => AudioNode;
       Object.defineProperty(gain, 'connect', { value: (destination: AudioNode) => {
@@ -105,6 +107,10 @@ test(`Profile B task updates and chat sound in ${restored ? 'restored' : 'freshl
   });
   const pageA = await profileA.newPage();
   const pageB = await profileB.newPage();
+  const audioWarnings: string[] = [];
+  pageA.on('console', message => {
+    if (/AudioContext.*not allowed|autoplay/i.test(message.text())) audioWarnings.push(message.text());
+  });
   const inspection = await profileA.newCDPSession(pageA);
   const inspectA = async (expression: string) => {
     const result = await inspection.send('Runtime.evaluate', { expression, returnByValue: true, userGesture: false });
@@ -120,15 +126,13 @@ test(`Profile B task updates and chat sound in ${restored ? 'restored' : 'freshl
     });
     socket.on('framereceived', frame => {
       const raw = String(frame.payload);
-      if (!raw.startsWith('a[')) return;
-      for (const message of JSON.parse(raw.slice(1))) {
-        const body = message.split('\n\n')[1]?.replace(/\u0000$/, '');
-        if (!body) continue;
-        try {
-          const event = JSON.parse(body);
-          if (event.content && Number.isSafeInteger(event.id)) incoming.push(event);
-        } catch {}
-      }
+      if (!raw.startsWith('MESSAGE')) return;
+      const body = raw.split('\n\n')[1]?.replace(/\u0000$/, '');
+      if (!body) return;
+      try {
+        const event = JSON.parse(body);
+        if (event.content && Number.isSafeInteger(event.id)) incoming.push(event);
+      } catch {}
     });
   });
   async function signIn(page: typeof pageA, user: typeof a) {
@@ -152,18 +156,22 @@ test(`Profile B task updates and chat sound in ${restored ? 'restored' : 'freshl
     await pageB.getByRole('button', { name: 'Start', exact: true }).click();
     expect((await updated).ok()).toBe(true);
     await expect.poll(() => incoming.filter(event => event.type === 'TASK_UPDATED').length).toBe(1);
+    await expect.poll(async () => Number(await inspectA(`document.querySelector('button[aria-label="Notifications"]')?.textContent`))).toBeGreaterThan(0);
     let coldArrival;
     const initialPlaybackCount = restored ? 0 : 1;
     if (restored) {
       await expect.poll(async () => inspectA(`!!document.querySelector('[aria-label="Enable notification sounds"]')`)).toBe(true);
       coldArrival = await inspectA('({ states: taskSoundTrace.states, resumes: taskSoundTrace.resumes, starts: taskSoundTrace.starts, currentStates: taskSoundTrace.contexts.map(context => context.state), activation: { active: navigator.userActivation.isActive, everActive: navigator.userActivation.hasBeenActive } })');
-      expect(coldArrival.currentStates).toEqual(['suspended']);
+      expect(audioWarnings).toEqual([]);
+      expect(coldArrival.currentStates).toEqual([]);
+      expect(coldArrival.resumes).toEqual([]);
       expect(coldArrival.starts).toHaveLength(0);
       expect(coldArrival.activation.everActive).toBe(false);
       await pageA.bringToFront();
       await pageA.getByRole('button', { name: 'Enable notification sounds' }).click();
       await expect.poll(async () => inspectA('taskSoundTrace.contexts.every(context => context.state === "running")')).toBe(true);
       expect(await inspectA('taskSoundTrace.starts.length')).toBe(0);
+      expect(await inspectA('taskSoundTrace.contexts.length')).toBe(1);
     } else {
       await expect.poll(async () => inspectA('taskSoundTrace.starts.filter(start => start.ended && start.rms > 0.01).length')).toBe(1);
       expect(await inspectA(`!!document.querySelector('[aria-label="Enable notification sounds"]')`)).toBe(false);
@@ -182,12 +190,15 @@ test(`Profile B task updates and chat sound in ${restored ? 'restored' : 'freshl
     await pageB.goto('/team');
     const member = pageB.locator('div.rounded-lg.border').filter({ has: pageB.getByRole('heading', { name: 'Profile A', exact: true }) });
     await member.getByRole('button', { name: 'Message', exact: true }).click();
+    await expect(pageB.getByRole('dialog', { name: 'Profile A', exact: true }).getByText('Online', { exact: true })).toBeVisible();
     await pageB.getByPlaceholder('Type your message...').fill(`Default volume chat ${suffix}`);
     await pageB.getByPlaceholder('Type your message...').press('Enter');
     await expect.poll(() => incoming.filter(event => event.type === 'NOTIFICATION').length).toBe(1);
     await expect.poll(async () => inspectA('taskSoundTrace.starts.filter(start => start.ended && start.rms > 0.01).length')).toBe(initialPlaybackCount + 2);
     expect(await inspectA('taskSoundTrace.starts[1].gain')).toBeCloseTo(0.7);
     expect(await inspectA('localStorage.getItem("sound")')).toBeNull();
+    expect(await inspectA('taskSoundTrace.activations.every(Boolean)')).toBe(true);
+    expect(audioWarnings).toEqual([]);
     await pageA.bringToFront();
     await expect(pageA.getByText(`New message from ${b.username}`, { exact: true })).toBeVisible();
     console.log(JSON.stringify({ coldArrival, verifiedTypes: ['TASK_UPDATED', 'NOTIFICATION'], soundStorage: await inspectA('localStorage.getItem("sound")'), playback: await inspectA('taskSoundTrace.starts') }));

@@ -54,7 +54,17 @@ function renderer(file, imports) {
     },
     useId: () => 'field-' + index++,
   };
-  const Component = load(file, { react, ...imports }).default;
+  const { getTeamMembers } = load('utils/teamMembers.ts');
+  const { useTeamMembership } = load('hooks/useTeamMembership.ts', {
+    '@tanstack/react-query': { useQuery: options => {
+      const [data, setData] = react.useState(undefined);
+      react.useEffect(() => { if (options.enabled) options.queryFn().then(setData); }, options.queryKey);
+      return { data, isLoading: !data, refetch: async () => { setData(await options.queryFn()); } };
+    } },
+    '../api/teams': imports['../../api/teams'],
+    '../utils/teamMembers': { getTeamMembers },
+  });
+  const Component = load(file, { react, '../../hooks/useTeamMembership': { useTeamMembership }, ...imports }).default;
   return props => {
     let tree;
     let count = 0;
@@ -187,7 +197,9 @@ test('project mutations associate and detach teams and invalidate membership eve
 
 test('team Add Member invites by email and displays backend errors', async () => {
   const owner = { id: 1, username: 'owner', firstName: 'Owner', lastName: 'User', email: 'owner@example.com', role: 'ROLE_USER' };
-  const team = { id: 3, name: 'Team', createdBy: owner, members: [owner] };
+  const peer = { ...owner, id: 2, username: 'peer' };
+  const team = { id: 3, name: 'Team', createdBy: owner, members: [owner, peer] };
+  let membershipTeams = [team, { ...team, id: 4, createdBy: peer }];
   const calls = [], invalidations = [];
   let failInvite = true;
   let invitations = [{ id: 8, teamId: 4, email: owner.email, expiresAt: '2027-01-01', accepted: false }];
@@ -198,7 +210,7 @@ test('team Add Member invites by email and displays backend errors', async () =>
     '@tanstack/react-query': { useQueryClient: () => ({ invalidateQueries: key => invalidations.push(key) }) },
     '../../utils/apiError': { getApiError },
     '../../api/teams': { teamsApi: {
-      getMyTeams: async () => ({ data: [team] }), getInvitations: async () => ({ data: invitations }),
+      getMyTeams: async () => ({ data: membershipTeams }), getInvitations: async () => ({ data: invitations }),
       inviteMember: async (...args) => { calls.push(['invite', ...args]); if (failInvite) throw { response: { data: { error: 'Only registered users can be invited' } } }; },
       acceptInvitation: async (...args) => { calls.push(['accept', ...args]); invitations = []; },
     } },
@@ -209,6 +221,7 @@ test('team Add Member invites by email and displays backend errors', async () =>
   });
   render(); await tick();
   let tree = render();
+  assert.ok(textOf(tree).includes('All Members (2)'));
   const photo = find(tree, node => node.type === 'TeamPhoto');
   assert.ok(photo);
   const photoParent = find(tree, node => [node.props?.children].flat().includes(photo));
@@ -228,6 +241,9 @@ test('team Add Member invites by email and displays backend errors', async () =>
   tree = render();
   assert.deepEqual(calls[0], ['invite', 3, 'member@example.com']);
   assert.equal(find(tree, node => node.type === 'Modal' && node.props.title === 'Invite Team Member').props.isOpen, false);
+  membershipTeams = [{ ...team, members: [owner] }];
+  await find(tree, node => node.type === 'TeamInvitations').props.onAccepted();
+  assert.ok(textOf(render()).includes('All Members (1)'));
 
 });
 

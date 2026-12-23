@@ -5,13 +5,41 @@ const test = require('node:test');
 const vm = require('node:vm');
 const ts = require('typescript');
 
+function load(file, imports) {
+  const context = { exports: {}, require: name => imports[name] };
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src', file), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, context);
+  return context.exports;
+}
+
+const membership = load('utils/teamMembers.ts', {});
+
 function fixture() {
   const slots = [];
   let index = 0;
   let pending = [];
   let dirty = true;
   let tree;
-  const data = { loading: true };
+  const owner = { id: 1, username: 'owner' };
+  const data = { loading: true, user: owner, teams: [], accounts: Array.from({ length: 45 }, (_, id) => ({ id: id + 1 })) };
+  const requests = [];
+  let queryOptions;
+  let queryData;
+  let fetching;
+  const refresh = async () => { queryData = await queryOptions.queryFn(); };
+  const { useTeamMembership } = load('hooks/useTeamMembership.ts', {
+    '@tanstack/react-query': { useQuery: options => {
+      queryOptions = options;
+      if (!fetching && options.enabled) fetching = refresh();
+      return { data: queryData, isLoading: !queryData && !!options.enabled };
+    } },
+    '../api/teams': { teamsApi: { getMyTeams: async () => {
+      requests.push('/teams/my-teams');
+      return { data: data.teams };
+    } } },
+    '../utils/teamMembers': membership,
+  });
   const same = (a, b) => a && a.length === b.length && a.every((value, i) => Object.is(value, b[i]));
   const hooks = {
     useState(initial) {
@@ -36,13 +64,15 @@ function fixture() {
     exports: {},
     require(name) {
       if (name === 'react') return hooks;
+      if (name === '../../hooks/useAuth') return { useAuth: () => ({ user: data.user }) };
+      if (name === '../../hooks/useTeamMembership') return { useTeamMembership };
       if (name === '../../hooks/usePersistentState') return { usePersistentState: (key, initial) => hooks.useState(initial) };
       if (name === '../../utils/uiPreferences') return { oneOf: values => value => values.includes(value) };
       if (name === 'react/jsx-runtime') return require(name);
       if (name === '../../hooks/useProjects') return { useProjects: () => ({ myProjects: data.projects || [], isLoading: data.loading }) };
       if (name === '../../hooks/useTasks') return { useTasks: () => ({ myTasks: data.tasks || [], isLoading: data.loading }) };
       if (name === 'react-router-dom') return { useNavigate: () => () => {} };
-      if (name === '../../api') return { __esModule: true, default: { get: async () => ({ data: [] }) } };
+      if (name === '../../api') throw Error('Dashboard must not request application accounts');
       return new Proxy({ __esModule: true, default: 'component' }, { get: (target, key) => target[key] ?? String(key) });
     },
   };
@@ -52,6 +82,8 @@ function fixture() {
   }).outputText, context);
   return {
     data,
+    requests,
+    refreshMembership: refresh,
     get tree() { return tree; },
     render() {
       dirty = true;
@@ -103,4 +135,67 @@ test('derived dashboard lists preserve sorting, filtering, limits, and source da
   select.props.onChange({ target: { value: 'month' } });
   assert.equal(f.render(), 1);
   assert.equal(nodes(f.tree).find(node => node.type === 'select').props.value, 'month');
+});
+
+test('dashboard counts the same two unique members across teams instead of 45 accounts', async () => {
+  const f = fixture();
+  const peer = { id: 2, username: 'peer' };
+  f.data.teams = [
+    { id: 10, createdBy: f.data.user, members: [peer] },
+    { id: 11, createdBy: peer, members: [f.data.user, peer] },
+  ];
+  f.data.loading = false;
+  f.render();
+  await new Promise(resolve => setImmediate(resolve));
+  f.render();
+  const card = () => nodes(f.tree).find(node => node.props?.title === 'Team Members');
+  assert.equal(f.data.accounts.length, 45);
+  assert.equal(card().props.value, '2');
+  assert.equal(card().props.change, undefined);
+  assert.equal(membership.getTeamMembers(f.data.teams, f.data.user).length, 2);
+  f.data.accounts.push({ id: 46, username: 'unrelated' });
+  await f.refreshMembership();
+  f.render();
+  assert.equal(card().props.value, '2');
+  assert.ok(f.requests.every(url => url === '/teams/my-teams'));
+  f.data.teams = [{ id: 10, createdBy: f.data.user, members: [] }];
+  await f.refreshMembership();
+  f.render();
+  assert.equal(card().props.value, '1');
+  f.data.teams = [];
+  await f.refreshMembership();
+  f.render();
+  assert.equal(card().props.value, '1');
+});
+
+test('membership query refreshes on invalidation and isolates signed-in users', async () => {
+  const { QueryClient, QueryObserver } = require('@tanstack/react-query');
+  let options;
+  let teams = [];
+  const { useTeamMembership } = load('hooks/useTeamMembership.ts', {
+    '@tanstack/react-query': { useQuery: value => { options = value; return { data: teams }; } },
+    '../api/teams': { teamsApi: { getMyTeams: async () => ({ data: teams }) } },
+    '../utils/teamMembers': membership,
+  });
+  const user = { id: 1 };
+  useTeamMembership(user);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const observer = new QueryObserver(client, options);
+  const unsubscribe = observer.subscribe(() => {});
+  try {
+    await observer.refetch();
+    teams = [{ createdBy: user, members: [{ id: 2 }] }];
+    await client.invalidateQueries({ queryKey: ['my-teams'] });
+    assert.equal(membership.getTeamMembers(observer.getCurrentResult().data, user).length, 2);
+    teams = [];
+    await client.invalidateQueries({ queryKey: ['my-teams'] });
+    assert.equal(membership.getTeamMembers(observer.getCurrentResult().data, user).length, 1);
+    useTeamMembership({ id: 3 });
+    assert.equal(options.queryKey[1], 3);
+    useTeamMembership(null);
+    assert.equal(options.enabled, false);
+  } finally {
+    unsubscribe();
+    client.clear();
+  }
 });

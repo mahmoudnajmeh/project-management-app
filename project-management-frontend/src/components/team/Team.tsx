@@ -7,6 +7,8 @@ import TeamInvitations from './TeamInvitations';
 import { getApiError } from '../../utils/apiError';
 import TaskForm from '../tasks/TaskForm';
 import { teamsApi } from '../../api/teams';
+import { useTeamMembership } from '../../hooks/useTeamMembership';
+import type { Team, TeamMember } from '../../utils/teamMembers';
 import { useToast } from '../../hooks/useToast';
 import Button from '../common/Button';
 import Input from '../common/Input';
@@ -17,41 +19,10 @@ import { useAuth } from '../../hooks/useAuth';
 import ChatModal from './ChatModal';
 import TeamPhoto from './TeamPhoto';
 
-interface TeamMember {
-  id: number;
-  username: string;
-  email: string;
-  firstName: string;
-  lastName: string;
-  role: string;
-  profilePictureFileName?: string;
-  profilePictureUrl?: string;
-  profilePicturePath?: string;
-  profilePictureContentType?: string;
-  lastActivity: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-interface Team {
-  id: number;
-  name: string;
-  description: string;
-  createdBy: TeamMember;
-  members: TeamMember[];
-  createdAt: string;
-  teamPhotoFileName?: string;
-  teamPhotoUrl?: string;
-  teamPhotoPath?: string;
-}
-
 const Team: React.FC = () => {
-  const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
-  const [teams, setTeams] = useState<Team[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = usePersistentState<string>('team.role', 'all', oneOf(['all', 'ROLE_USER', 'ROLE_ADMIN']));
   const [statusFilter, setStatusFilter] = usePersistentState<string>('team.status', 'all', oneOf(['all', 'online', 'offline']));
-  const [isLoading, setIsLoading] = useState(true);
   const [isAddMemberModalOpen, setIsAddMemberModalOpen] = useState(false);
   const [selectedMember, setSelectedMember] = useState<TeamMember | null>(null);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
@@ -62,6 +33,8 @@ const Team: React.FC = () => {
   const [inviteError, setInviteError] = useState('');
   const { error, success } = useToast();
   const { user: currentUser } = useAuth();
+  const { teams, members: teamMembers, isLoading, error: membershipError, refetch } = useTeamMembership(currentUser);
+  const fetchMyTeams = async () => { await refetch({ throwOnError: true }); };
   const [chatModalOpen, setChatModalOpen] = useState(false);
   const [selectedChatMember, setSelectedChatMember] = useState<TeamMember | null>(null);
   
@@ -157,56 +130,8 @@ const Team: React.FC = () => {
   };
 
   useEffect(() => {
-    if (!currentUser) return;
-    fetchTeamMembers();
-    fetchMyTeams();
-  }, [currentUser?.id]);
-
-  const fetchTeamMembers = async () => {
-    try {
-      setIsLoading(true);
-      const response = await teamsApi.getMyTeams();
-      const visibleUsers = new Map<number, TeamMember>();
-      if (currentUser) {
-        visibleUsers.set(currentUser.id, currentUser as TeamMember);
-      }
-      for (const team of response.data as Team[]) {
-        if (team.createdBy) {
-          visibleUsers.set(team.createdBy.id, team.createdBy);
-        }
-        for (const member of team.members || []) {
-          visibleUsers.set(member.id, member);
-        }
-      }
-      const users = Array.from(visibleUsers.values());
-      const transformedData = users.map((user: any) => ({
-        ...user,
-        profilePictureFileName: user.profilePictureFileName ?? undefined,
-        lastActivity: user.lastActivity || user.updatedAt,
-      }));
-      
-      const sortedData = [...transformedData].sort((a, b) => {
-        if (currentUser && a.id === currentUser.id) return -1;
-        if (currentUser && b.id === currentUser.id) return 1;
-        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-      });
-      
-      setTeamMembers(sortedData);
-    } catch (err: any) {
-      error(err.response?.data?.message || 'Failed to load team members');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const fetchMyTeams = async () => {
-    try {
-      const response = await teamsApi.getMyTeams();
-      setTeams(response.data);
-    } catch (err: any) {
-      console.error('Failed to load teams:', err);
-    }
-  };
+    if (membershipError) error('Failed to load team members');
+  }, [membershipError]);
 
   const getUserStatus = (member: TeamMember) => {
     if (!member.lastActivity) return false;
@@ -754,7 +679,7 @@ const Team: React.FC = () => {
                       <div className="flex items-center space-x-3 min-w-0">
                         <div className="relative group shrink-0">
                           <TeamPhoto
-                            key={team.teamPhotoFileName || team.id}
+                            photoReference={team.teamPhotoFileName || team.teamPhotoUrl || team.teamPhotoPath}
                             teamId={team.id} 
                             alt={team.name} 
                             className="h-12 w-12 rounded-lg object-cover"
@@ -864,7 +789,7 @@ const Team: React.FC = () => {
       )}
 
       <TeamInvitations teams={teams} onAccepted={async () => {
-        await Promise.all([fetchMyTeams(), fetchTeamMembers()]);
+        await fetchMyTeams();
       }} />
 
       <Modal

@@ -3,7 +3,7 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 
 const ProtectedRoute: React.FC = () => {
-  const { getToken, isLoading, user, initialLoad } = useAuth();
+  const { getToken, isLoading, initialLoad } = useAuth();
   const location = useLocation();
   const [checkedAuth, setCheckedAuth] = useState(false);
   
@@ -25,14 +25,7 @@ const ProtectedRoute: React.FC = () => {
 
   const token = getToken();
   
-  console.log('ProtectedRoute - Final check:', {
-    token: token ? 'exists' : 'missing',
-    user: user ? 'exists' : 'missing',
-    from: location.pathname
-  });
-
   if (!token) {
-    console.log('No token, redirecting to login');
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 

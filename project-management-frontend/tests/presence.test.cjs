@@ -241,7 +241,6 @@ function chatFixture(authenticated = true) {
         connectPresence(client) { connections.push(client); },
         disconnectPresence() {},
       };
-      if (name === 'sockjs-client') return function SockJS() {};
       if (name === '@stomp/stompjs') return { Client: class {
         constructor(config) { Object.assign(this, config); this.active = false; this.connected = false; this.deactivations = 0; this.subscriptions = []; this.callbacks = new Map(); this.publications = []; clients.push(this); }
         activate() { this.active = true; this.beforeConnect(); }
@@ -311,6 +310,9 @@ test('overlapping chat consumers share one pending connection and clean up after
   second.hook.connect();
   assert.equal(f.clients.length, 1);
   const client = f.clients[0];
+  assert.equal(client.brokerURL, 'ws://localhost:8080/ws/websocket');
+  assert.equal(client.webSocketFactory, undefined);
+  assert.equal(client.reconnectDelay, 5000);
   assert.equal(client.heartbeatIncoming, 10000);
   assert.equal(client.heartbeatOutgoing, 10000);
   client.completeConnection();

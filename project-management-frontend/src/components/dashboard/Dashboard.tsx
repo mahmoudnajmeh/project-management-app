@@ -1,6 +1,6 @@
 import { usePersistentState } from '../../hooks/usePersistentState';
 import { oneOf } from '../../utils/uiPreferences';
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { TrendingUp, Users, CheckCircle, Clock, Calendar, MoreVertical, Plus, FolderKanban } from 'lucide-react';
 import { useProjects } from '../../hooks/useProjects';
 import { useTasks } from '../../hooks/useTasks';
@@ -12,24 +12,19 @@ import ProjectForm from '../projects/ProjectForm';
 import Modal from '../common/Modal';
 import { useNavigate } from 'react-router-dom';
 import LoadingSpinner from '../common/LoadingSpinner';
-import api from '../../api';
+import { useAuth } from '../../hooks/useAuth';
+import { useTeamMembership } from '../../hooks/useTeamMembership';
 import type { Task } from '../../types';
-
-interface TeamStats {
-  totalMembers: number;
-  newMembers: number;
-  percentageChange: number;
-}
 
 const Dashboard: React.FC = () => {
   const { myProjects, isLoading: projectsLoading } = useProjects();
   const { myTasks, isLoading: tasksLoading } = useTasks();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const { members, isLoading: isLoadingMembers } = useTeamMembership(user);
   
   const [timeRange, setTimeRange] = usePersistentState<string>('dashboard.timeRange', 'week', oneOf(['week', 'month', 'quarter', 'year']));
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [teamStats, setTeamStats] = useState<TeamStats>({ totalMembers: 0, newMembers: 0, percentageChange: 0 });
-  const [isLoadingTeamStats, setIsLoadingTeamStats] = useState(true);
   
   const recentProjects = useMemo(() => Array.isArray(myProjects)
     ? [...myProjects]
@@ -42,46 +37,6 @@ const Dashboard: React.FC = () => {
         .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime())
         .slice(0, 5)
     : [], [myTasks]);
-
-  const fetchTeamStats = async () => {
-    try {
-      setIsLoadingTeamStats(true);
-      const response = await api.get('/users');
-      const allUsers = response.data;
-      
-      const totalMembers = allUsers.length;
-      
-      const thirtyDaysAgo = new Date();
-      thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-      
-      const newMembers = allUsers.filter((user: any) => 
-        new Date(user.createdAt) > thirtyDaysAgo
-      ).length;
-      
-      const percentageChange = totalMembers > 0 
-        ? Math.round((newMembers / totalMembers) * 100) 
-        : 0;
-      
-      setTeamStats({
-        totalMembers,
-        newMembers,
-        percentageChange
-      });
-    } catch (error) {
-      console.error('Failed to fetch team stats:', error);
-      setTeamStats({
-        totalMembers: 1,
-        newMembers: 0,
-        percentageChange: 0
-      });
-    } finally {
-      setIsLoadingTeamStats(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchTeamStats();
-  }, []);
 
   const totalProjects = myProjects?.length || 0;
   const previousPeriodProjects = Math.max(0, totalProjects - 2);
@@ -120,8 +75,7 @@ const Dashboard: React.FC = () => {
     },
     {
       title: 'Team Members',
-      value: teamStats.totalMembers.toString(),
-      change: `+${teamStats.newMembers}`,
+      value: members.length.toString(),
       icon: Users,
       color: 'warning' as const,
     },
@@ -159,7 +113,7 @@ const Dashboard: React.FC = () => {
     return status.replace('_', ' ');
   };
 
-  if (projectsLoading || tasksLoading || isLoadingTeamStats) {
+  if (projectsLoading || tasksLoading || isLoadingMembers) {
     return (
       <div className="flex justify-center items-center h-64">
         <LoadingSpinner size="lg" />

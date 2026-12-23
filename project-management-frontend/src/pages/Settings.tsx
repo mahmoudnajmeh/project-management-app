@@ -1,6 +1,6 @@
 import { usePersistentState } from '../hooks/usePersistentState';
 import { oneOf, readSavedSetting } from '../utils/uiPreferences';
-import { readSoundSettings, saveSoundSettings } from '../utils/notificationSound';
+import { enableNotificationAudio, readSoundSettings, saveSoundSettings } from '../utils/notificationSound';
 import React, { useState } from 'react';
 import { 
   Bell, Globe, Users, Shield, ChevronRight, Download, Database, Lock
@@ -56,9 +56,10 @@ const Settings: React.FC = () => {
     { id: 'team', label: 'Team Settings', icon: Users, adminOnly: true },
   ];
 
-  const handleSaveNotifications = () => {
+  const handleSaveNotifications = (event: React.MouseEvent<HTMLButtonElement>) => {
     localStorage.setItem('notificationSettings', JSON.stringify(notifications));
     saveSoundSettings(sound);
+    enableNotificationAudio(event);
     success('Notification settings saved');
   };
 

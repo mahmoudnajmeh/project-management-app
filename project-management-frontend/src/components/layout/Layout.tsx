@@ -16,10 +16,6 @@ const Layout: React.FC = () => {
     if (isAppPage(page)) writeUiPreference('navigation.lastPage', page);
   }, [location.pathname, location.search, location.hash]);
 
-  useEffect(() => {
-    console.log('Layout mounted, AI Assistant should be visible');
-  }, []);
-
   return (
     <div className="min-h-[var(--app-viewport-height)] min-w-0 bg-gray-50 dark:bg-gray-900">
       <Header onMenuClick={() => setSidebarOpen(previous => !previous)} />
