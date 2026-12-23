@@ -3,6 +3,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
+const { createHash } = require('node:crypto');
+const { execFileSync } = require('node:child_process');
+const os = require('node:os');
 const ts = require('typescript');
 
 function fixture(values = new Map()) {
@@ -39,7 +42,7 @@ function fixture(values = new Map()) {
         return Promise.resolve();
       }
       close() { this.state = 'closed'; return Promise.resolve(); }
-      decodeAudioData() { return Promise.resolve({ duration: 0.84 }); }
+      decodeAudioData() { return Promise.resolve({ duration: 0.32 }); }
       createBufferSource() {
         const source = { connect() {}, disconnect() {}, stop() { source.stopped = true; }, start() { started.push(source); } };
         return source;
@@ -197,15 +200,18 @@ test('a blocked default notification exposes unlock state, without queuing histo
   f.sound.disposeNotificationAudio();
 });
 
-test('the bundled original recording is sub-second PCM with a clean envelope and no clipping', () => {
+test('the bundled WAV matches the approved soft chime exactly and remains valid PCM', () => {
   const wav = fs.readFileSync(path.join(__dirname, '../src/assets/projectflow-notification.wav'));
+  const approved = fs.readFileSync(path.join(__dirname, '../scripts/assets/ProjectFlow_Soft_Chime.wav'));
+  assert.deepEqual(wav, approved);
+  assert.equal(createHash('sha256').update(wav).digest('hex'), '2fde480494f4fd0d1bcb57807c29a1b855dff474d1da29a28acb939e05fc2a6d');
   assert.equal(wav.toString('ascii', 0, 4), 'RIFF');
   assert.equal(wav.toString('ascii', 8, 12), 'WAVE');
   assert.equal(wav.readUInt16LE(20), 1);
   assert.equal(wav.readUInt16LE(22), 1);
   assert.equal(wav.readUInt16LE(34), 16);
   const duration = wav.readUInt32LE(40) / wav.readUInt32LE(28);
-  assert.ok(duration > 0.5 && duration < 1);
+  assert.equal(duration, 0.32);
   let peak = 0;
   for (let offset = 44; offset < wav.length; offset += 2) peak = Math.max(peak, Math.abs(wav.readInt16LE(offset)));
   assert.ok(peak > 10000 && peak < 25000);
@@ -245,5 +251,22 @@ test('muted and zero-volume preferences do not initialize audio on gestures or i
     assert.equal(f.sound.isNotificationAudioBlocked(), false);
     assert.deepEqual(JSON.parse(f.values.get('sound')), settings);
     f.sound.disposeNotificationAudio();
+  }
+});
+
+test('regenerating the notification asset restores the exact approved WAV from any working directory', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'projectflow-approved-chime-'));
+  try {
+    fs.mkdirSync(path.join(directory, 'scripts/assets'), { recursive: true });
+    fs.mkdirSync(path.join(directory, 'src/assets'), { recursive: true });
+    fs.copyFileSync(path.join(__dirname, '../scripts/synthesize-notification.mjs'), path.join(directory, 'scripts/synthesize-notification.mjs'));
+    fs.copyFileSync(path.join(__dirname, '../scripts/assets/ProjectFlow_Soft_Chime.wav'), path.join(directory, 'scripts/assets/ProjectFlow_Soft_Chime.wav'));
+    const destination = path.join(directory, 'src/assets/projectflow-notification.wav');
+    fs.writeFileSync(destination, 'outdated notification recording');
+    execFileSync(process.execPath, [path.join(directory, 'scripts/synthesize-notification.mjs')], { cwd: os.tmpdir() });
+    assert.deepEqual(fs.readFileSync(destination), fs.readFileSync(path.join(__dirname, '../scripts/assets/ProjectFlow_Soft_Chime.wav')));
+  } finally {
+    assert.equal(path.dirname(path.resolve(directory)), path.resolve(os.tmpdir()));
+    fs.rmSync(directory, { recursive: true, force: true });
   }
 });

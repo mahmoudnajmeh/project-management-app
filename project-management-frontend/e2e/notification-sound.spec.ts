@@ -151,7 +151,7 @@ test('real incoming notifications respect saved volume, mute and reload without 
     await send();
     const normal = await measurement(initialCount);
     expect(normal.volume).toBeCloseTo(0.7);
-    expect(normal.duration).toBeCloseTo(0.84);
+    expect(normal.duration).toBeCloseTo(0.32);
     expect(normal.rms).toBeGreaterThan(0.01);
     await saveVolume(25);
     await send();
