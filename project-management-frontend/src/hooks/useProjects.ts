@@ -38,6 +38,7 @@ export const useProjects = () => {
     mutationFn: (data: ProjectCreateRequest) => 
       projectsApi.create(data).then(res => res.data),
     onSuccess: (newProject) => {
+      queryClient.invalidateQueries({ queryKey: ['reports'] });
       queryClient.setQueryData(['projects'], (old: Project[] = []) => [...old, newProject]);
       queryClient.setQueryData(['my-projects'], (old: Project[] = []) => [...old, newProject]);
       toast.success('Project created successfully!');
@@ -64,6 +65,7 @@ export const useProjects = () => {
       queryClient.invalidateQueries({ queryKey: ['project-assignees'] });
     },
     onSuccess: (updatedProject) => {
+      queryClient.invalidateQueries({ queryKey: ['reports'] });
       queryClient.setQueryData(['projects'], (old: Project[] = []) =>
         old.map(project => project.id === updatedProject.id ? updatedProject : project)
       );
@@ -80,6 +82,7 @@ export const useProjects = () => {
   const deleteProjectMutation = useMutation({
     mutationFn: (id: number) => projectsApi.delete(id),
     onSuccess: (_, id) => {
+      queryClient.invalidateQueries({ queryKey: ['reports'] });
       queryClient.setQueryData(['projects'], (old: Project[] = []) =>
         old.filter(project => project.id !== id)
       );

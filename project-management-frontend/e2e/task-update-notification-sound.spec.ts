@@ -178,7 +178,7 @@ test(`Profile B task updates and chat sound in ${restored ? 'restored' : 'freshl
     }
     await pageB.bringToFront();
     const secondUpdate = pageB.waitForResponse(response => response.url().endsWith(`/api/tasks/${task.id}`) && response.request().method() === 'PUT');
-    await pageB.getByRole('button', { name: 'Start', exact: true }).click();
+    await pageB.getByRole('button', { name: 'Complete', exact: true }).click();
     expect((await secondUpdate).ok()).toBe(true);
     await expect.poll(() => incoming.filter(event => event.type === 'TASK_UPDATED').length).toBe(2);
     await expect.poll(async () => inspectA('taskSoundTrace.starts.filter(start => start.ended && start.rms > 0.01).length')).toBe(initialPlaybackCount + 1);
@@ -210,7 +210,8 @@ test(`Profile B task updates and chat sound in ${restored ? 'restored' : 'freshl
     const unreadBeforeMute = Number(await pageA.getByRole('banner').getByRole('button', { name: 'Notifications', exact: true }).innerText());
     await pageB.getByRole('button', { name: 'Close chat', exact: true }).click();
     await pageB.getByRole('link', { name: 'Tasks', exact: true }).click();
-    await pageB.getByRole('button', { name: 'Start', exact: true }).click();
+    await pageB.getByRole('button', { name: 'Task actions', exact: true }).click();
+    await pageB.getByRole('button', { name: 'Mark as In Progress', exact: true }).click();
     await expect.poll(() => incoming.filter(event => event.type === 'TASK_UPDATED').length).toBe(3);
     await expect.poll(async () => Number(await pageA.getByRole('banner').getByRole('button', { name: 'Notifications', exact: true }).innerText())).toBe(unreadBeforeMute + 1);
     expect(await inspectA('taskSoundTrace.starts.length')).toBe(mutedPlaybackCount);

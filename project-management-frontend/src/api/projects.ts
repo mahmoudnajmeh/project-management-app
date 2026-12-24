@@ -1,4 +1,5 @@
 import api from '.';
+import type { AxiosRequestConfig } from 'axios';
 import type { Project, ProjectCreateRequest, ProjectUpdateRequest } from '../types/project';
 
 export const projectsApi = {
@@ -17,8 +18,8 @@ export const projectsApi = {
   getAll: () => 
     api.get<Project[]>('/projects'),
     
-  getMyProjects: () => 
-    api.get<Project[]>('/projects/my-projects'),
+  getMyProjects: (config?: AxiosRequestConfig) =>
+    api.get<Project[]>('/projects/my-projects', config),
     
   create: (data: ProjectCreateRequest) => 
     api.post<Project>('/projects', data),

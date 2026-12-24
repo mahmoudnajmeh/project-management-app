@@ -43,6 +43,7 @@ export const useTasks = () => {
     mutationFn: (data: TaskCreateRequest) => 
       tasksApi.create(data).then(res => res.data),
     onSuccess: (newTask) => {
+      queryClient.invalidateQueries({ queryKey: ['reports'] });
       queryClient.setQueryData(['tasks', 'my-tasks'], (old: Task[] = []) => [...old, newTask]);
       queryClient.setQueryData(['tasks', 'all'], (old: Task[] = []) => [...old, newTask]);
       toast.success('Task created successfully!');
@@ -56,6 +57,7 @@ export const useTasks = () => {
     mutationFn: ({ id, data }: { id: number; data: TaskUpdateRequest }) =>
       tasksApi.update(id, data).then(res => res.data),
     onSuccess: (updatedTask) => {
+      queryClient.invalidateQueries({ queryKey: ['reports'] });
       queryClient.setQueryData(['tasks', 'my-tasks'], (old: Task[] = []) =>
         old.map(task => task.id === updatedTask.id ? updatedTask : task)
       );
@@ -69,6 +71,7 @@ export const useTasks = () => {
   const deleteTaskMutation = useMutation({
     mutationFn: (id: number) => tasksApi.delete(id),
     onSuccess: (_, id) => {
+      queryClient.invalidateQueries({ queryKey: ['reports'] });
       queryClient.setQueryData(['tasks', 'my-tasks'], (old: Task[] = []) =>
         old.filter(task => task.id !== id)
       );

@@ -13,7 +13,7 @@ interface TaskCardProps {
 }
 
 const TaskCard: React.FC<TaskCardProps> = ({ task }) => {
-  const { updateTask, deleteTask } = useTasks();
+  const { updateTaskAsync: updateTask, deleteTask } = useTasks();
   const { success, error } = useToast();
   const { user } = useAuth();
   const [showActions, setShowActions] = useState(false);
@@ -186,6 +186,7 @@ const TaskCard: React.FC<TaskCardProps> = ({ task }) => {
                 {canModifyTask() && (
                   <div className="relative" ref={actionsRef}>
                     <button
+                      aria-label="Task actions"
                       onClick={() => setShowActions(!showActions)}
                       className="p-1 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
                     >
@@ -234,13 +235,13 @@ const TaskCard: React.FC<TaskCardProps> = ({ task }) => {
 
         {task.status !== 'DONE' && canUpdateStatus() && (
           <div className="flex items-center space-x-2 mt-4 pt-4 border-t border-gray-200 dark:border-gray-700">
-            <button
+            {task.status === 'TODO' && <button
               onClick={() => handleStatusChange('IN_PROGRESS')}
               className="flex-1 flex items-center justify-center px-3 py-1.5 text-sm bg-blue-50 text-blue-700 dark:bg-blue-900 dark:text-blue-300 rounded hover:bg-blue-100 dark:hover:bg-blue-800"
             >
               <Clock className="h-3 w-3 mr-1" />
               Start
-            </button>
+            </button>}
             <button
               onClick={() => handleStatusChange('DONE')}
               className="flex-1 flex items-center justify-center px-3 py-1.5 text-sm bg-green-50 text-green-700 dark:bg-green-900 dark:text-green-300 rounded hover:bg-green-100 dark:hover:bg-green-800"
