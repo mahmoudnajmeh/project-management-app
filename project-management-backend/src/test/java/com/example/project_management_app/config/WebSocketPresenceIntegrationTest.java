@@ -34,6 +34,7 @@ import org.springframework.messaging.converter.CompositeMessageConverter;
 import org.springframework.messaging.MessageDeliveryException;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.messaging.simp.stomp.*;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.TextMessage;
@@ -66,6 +67,7 @@ import static org.mockito.Mockito.*;
                 "spring.security.oauth2.client.registration.google.client-id=test",
                 "spring.security.oauth2.client.registration.google.client-secret=test"
         })
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class WebSocketPresenceIntegrationTest {
 
     @Configuration
@@ -125,7 +127,9 @@ class WebSocketPresenceIntegrationTest {
                 }
             }
         }
-        client.stop();
+        if (client != null) {
+            client.stop();
+        }
     }
 
     @Test
