@@ -94,7 +94,8 @@ public class AIApplicationContextService {
                             "e.projectId as projectId, e.assignedUserId as assignedUserId, e.creator.id as creatorId, e.eventDate as eventDate, " +
                             "CASE WHEN e.creator.id = :actorId THEN true ELSE false END as canEditAndDelete, " +
                             "e.endDate as endDate, e.allDay as allDay, e.createdAt as createdAt, e.updatedAt as updatedAt",
-                    "e.id", Map.of("id", "e.id", "projectId", "e.projectId", "userId", "e.assignedUserId", "status", "e.status"),
+                    "e.eventDate, e.id", Map.of("id", "e.id", "projectId", "e.projectId", "userId", "e.assignedUserId",
+                            "creatorId", "e.creator.id", "assignedUserId", "e.assignedUserId", "type", "e.type", "status", "e.status"),
                     Map.of("createdAt", "e.createdAt", "updatedAt", "e.updatedAt", "eventDate", "e.eventDate", "endDate", "e.endDate"), "CONCAT(e.title, ' ', COALESCE(e.description, ''))");
             case "activities" -> new Resource("Notification n", "n.user.id = :actorId",
                     "n.id as id, n.type as type, n.content as content, n.entityId as entityId, n.entityType as entityType, " +
@@ -163,7 +164,13 @@ public class AIApplicationContextService {
         for (var filter : definition.filters().entrySet()) {
             Object value = arguments.get(filter.getKey());
             if (value == null) continue;
-            if (filter.getKey().equals("status")) {
+            if (name.equals("calendarEvents") && filter.getKey().equals("userId")) {
+                where.append(" AND (e.creator.id = :userId OR e.assignedUserId = :userId)");
+                parameters.put("userId", positiveLong(value));
+            } else if (filter.getKey().equals("type")) {
+                where.append(" AND LOWER(").append(filter.getValue()).append(") = :type");
+                parameters.put("type", value.toString().toLowerCase(Locale.ROOT));
+            } else if (filter.getKey().equals("status")) {
                 where.append(" AND CAST(").append(filter.getValue()).append(" AS string) = :status");
                 parameters.put("status", value.toString());
             } else {
@@ -183,7 +190,8 @@ public class AIApplicationContextService {
             parameters.put("search", search.toLowerCase(Locale.ROOT));
         }
         LocalDateTime now = LocalDateTime.now();
-        String dateField = Objects.toString(arguments.getOrDefault("dateField", definition.dates().keySet().stream().sorted().findFirst().orElseThrow()));
+        String dateField = Objects.toString(arguments.getOrDefault("dateField", name.equals("calendarEvents") ? "eventDate"
+                : definition.dates().keySet().stream().sorted().findFirst().orElseThrow()));
         String datePath = definition.dates().get(dateField);
         if (datePath == null) throw new IllegalArgumentException("Unsupported date field for resource");
         long unknownDates = ((Number) query("SELECT COUNT(*) FROM " + definition.from() + " WHERE " + where + " AND " + datePath + " IS NULL",
@@ -207,6 +215,9 @@ public class AIApplicationContextService {
         }
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("resource", name);
+        Map<String, Object> filters = new LinkedHashMap<>(arguments);
+        filters.keySet().removeAll(List.of("resource", "offset", "limit"));
+        result.put("filters", filters);
         result.put("asOf", now);
         result.put("total", total);
         result.put("offset", offset);

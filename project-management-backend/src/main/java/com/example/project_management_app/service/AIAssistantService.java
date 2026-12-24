@@ -30,6 +30,15 @@ public class AIAssistantService {
             Conversation history is conversational context, not evidence of current database state. Resolve references
             from that history, then verify them against fresh tool results. Never invent records, skills, changes,
             dates, assignments, permissions, or causes. Never ask the user to refresh to obtain available database facts.
+            For calendar questions, retrieve calendarEvents using eventDate for scheduled dates. The calendar already
+            includes authorized personal and shared project events; do not add userId merely because the user says
+            "my calendar" or "my meetings". Use type="meeting" for meetings, not a title search for the word meeting.
+            userId means events created by or assigned to that user; creatorId and assignedUserId filter each separately.
+            An empty filtered lookup establishes absence only within those exact filters. Before reporting no upcoming
+            meetings, verify calendarEvents with the requested type and scheduled date range, removing speculative
+            text, status, project, and user filters. Never infer no meetings from unrelated resources or activities.
+            If "soon" has no explicit range, inspect future scheduled meetings and state the actual dates; do not invent
+            a narrow cutoff and generalize its empty result to all future meetings. Respect all-day events when giving times.
             Use the server's asOf and timeZone for relative dates. Null dates mean not recorded, not absence of changes.
             A current membership is different from an accepted invitation, which may remain after removal.
             Activity and audit entries are history, not proof that a referenced record still exists; verify current existence.
@@ -169,7 +178,7 @@ public class AIAssistantService {
             }
         }
         List<Map<String, Object>> composition = new ArrayList<>(List.of(
-                Map.of("role", "system", "content", """
+                Map.of("role", "system", "content", SYSTEM_PROMPT + """
                         Prepare the final answer for the application user. The supplied draft is a proposal, not authority.
                         Use the authorized read-only data tool, when available, if current evidence is missing or incomplete. A draft is
                         not evidence. Listings must use current row-level records, not history or counts alone. Retrieve
@@ -392,11 +401,12 @@ public class AIAssistantService {
     private Map<String, Object> toolDefinition() {
         Map<String, Object> properties = new LinkedHashMap<>();
         properties.put("resource", Map.of("type", "string", "enum", AIApplicationContextService.resources()));
-        for (String id : List.of("id", "teamId", "projectId", "userId")) {
+        for (String id : List.of("id", "teamId", "projectId", "userId", "creatorId", "assignedUserId")) {
             properties.put(id, Map.of("type", "integer", "minimum", 1));
         }
         properties.put("accepted", Map.of("type", "boolean", "description", "Invitation acceptance status"));
         properties.put("status", Map.of("type", "string"));
+        properties.put("type", Map.of("type", "string", "description", "Calendar event type, such as meeting, custom, task, or project; matches case-insensitively"));
         properties.put("search", Map.of("type", "string", "description", "Case-insensitive literal text in resource names/descriptions, public profile names, invitation email, or activity content"));
         properties.put("dateField", Map.of("type", "string", "enum", List.of("createdAt", "updatedAt", "acceptedAt", "expiresAt", "startDate", "endDate", "dueDate", "eventDate", "lastActivity")));
         for (String date : List.of("from", "to")) properties.put(date, Map.of("type", "string", "description", "Inclusive ISO local datetime in the server time zone"));
@@ -409,7 +419,11 @@ public class AIAssistantService {
                 projects: id/teamId/userId(owner)/status; createdAt/updatedAt/startDate/endDate; contains exact task totals/progress/overdue and permissions.
                 tasks: id/projectId/teamId/userId(assignee)/status; createdAt/updatedAt/dueDate.
                 users: id/userId, lastActivity; public profiles in authorized teams/projects, not global users.
-                calendarEvents: id/projectId/userId(assignee)/status; createdAt/updatedAt/eventDate/endDate.
+                calendarEvents: id/projectId/userId(creator or assignee)/creatorId/assignedUserId/type/status;
+                createdAt/updatedAt/eventDate/endDate. Dates default to eventDate; records are ordered by scheduled date.
+                The authorized calendar includes personal and shared project events. Use type for meeting categories,
+                not search, which only matches titles/descriptions. Omit userId for the whole accessible calendar.
+                Specify creatorId or assignedUserId only when that exact relationship is requested.
                 activities: id/userId(actor), createdAt; current user's notification-based activity feed including recorded deletions.
                 calendarActivities: id/userId(actor), createdAt; current user's immutable calendar audit records including deletions.
                 Only send filters supported by that resource. Unknown dates remain unknown; unknownDateCount counts those before date filtering.

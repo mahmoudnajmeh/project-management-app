@@ -277,6 +277,133 @@ class AIApplicationContextIntegrationTest {
     }
 
     @Test
+    void upcomingMeetingsUseScheduledDatesAndIncludeUnassignedEventsCreatedByTheUser() {
+        LocalDateTime from = LocalDateTime.now().plusHours(12);
+        JsonNode page = data(owner, Map.of("resource", "calendarEvents", "userId", owner.getId(),
+                "type", "meeting", "from", from.toString()));
+        assertEquals("eventDate", page.path("dateField").asText());
+        assertEquals(1, page.path("total").asLong());
+        JsonNode meeting = record(page, event.getId());
+        assertEquals(owner.getId(), meeting.path("creatorId").asLong());
+        assertTrue(meeting.path("assignedUserId").isNull());
+        assertEquals(from.toString(), page.path("filters").path("from").asText());
+        assertEquals(0, data(owner, Map.of("resource", "calendarEvents", "dateField", "createdAt",
+                "from", from.toString())).path("total").asLong());
+    }
+
+    @Test
+    void meetingTypeFilterDoesNotDependOnTheEventTitle() {
+        transaction.executeWithoutResult(status -> {
+            CalendarEvent custom = calendarEvent(owner, null);
+            custom.setTitle("Meeting preparation");
+            custom.setType("custom");
+            events.saveAndFlush(custom);
+        });
+        JsonNode page = data(owner, Map.of("resource", "calendarEvents", "type", "MEETING"));
+        assertEquals(1, page.path("total").asLong());
+        assertEquals(event.getId(), page.path("records").get(0).path("id").asLong());
+        assertEquals(1, data(owner, Map.of("resource", "calendarEvents", "type", "custom")).path("total").asLong());
+        assertEquals(0, data(owner, Map.of("resource", "calendarEvents", "type", "task")).path("total").asLong());
+        assertThrows(IllegalArgumentException.class, () -> data(owner, Map.of("resource", "tasks", "type", "meeting")));
+    }
+
+    @Test
+    void calendarCreatorAndAssigneeFiltersRemainSeparateAndAuthorized() {
+        transaction.executeWithoutResult(status -> events.findById(event.getId()).orElseThrow().setAssignedUserId(member.getId()));
+        assertEquals(1, data(member, Map.of("resource", "calendarEvents", "userId", member.getId())).path("total").asLong());
+        assertEquals(1, data(member, Map.of("resource", "calendarEvents", "creatorId", owner.getId())).path("total").asLong());
+        assertEquals(0, data(member, Map.of("resource", "calendarEvents", "creatorId", member.getId())).path("total").asLong());
+        assertEquals(1, data(owner, Map.of("resource", "calendarEvents", "assignedUserId", member.getId())).path("total").asLong());
+        assertEquals(0, data(owner, Map.of("resource", "calendarEvents", "assignedUserId", owner.getId())).path("total").asLong());
+        assertEquals(0, data(outsider, Map.of("resource", "calendarEvents", "creatorId", owner.getId())).path("total").asLong());
+        assertEquals(0, data(outsider, Map.of("resource", "calendarEvents", "userId", member.getId())).path("total").asLong());
+        assertEquals(0, data(member, Map.of("resource", "calendarEvents", "creatorId", outsider.getId())).path("total").asLong());
+    }
+
+    @Test
+    void accessibleCalendarIncludesSharedMeetingsWithoutAPersonalAssignmentFilter() {
+        assertEquals(1, data(member, Map.of("resource", "calendarEvents", "type", "meeting")).path("total").asLong());
+        assertEquals(0, data(member, Map.of("resource", "calendarEvents", "type", "meeting", "userId", member.getId())).path("total").asLong());
+    }
+
+    @Test
+    void scheduledCalendarPaginationReturnsTheNearestMeetingsFirst() {
+        Long nearestId = transaction.execute(status -> {
+            CalendarEvent nearest = calendarEvent(owner, null);
+            nearest.setEventDate(LocalDateTime.now().plusHours(1));
+            return events.saveAndFlush(nearest).getId();
+        });
+        Map<String, Object> arguments = Map.of("resource", "calendarEvents", "type", "meeting",
+                "from", LocalDateTime.now().toString(), "limit", 1);
+        JsonNode first = data(owner, arguments);
+        assertEquals(2, first.path("total").asLong());
+        assertTrue(first.path("hasMore").asBoolean());
+        assertEquals(nearestId, first.path("records").get(0).path("id").asLong());
+        Map<String, Object> next = new HashMap<>(arguments);
+        next.put("offset", 1);
+        JsonNode second = data(owner, next);
+        assertFalse(second.path("hasMore").asBoolean());
+        assertEquals(event.getId(), second.path("records").get(0).path("id").asLong());
+    }
+
+    @Test
+    void scheduledCalendarBoundsAndUnknownDatesAreExplicit() {
+        transaction.executeWithoutResult(status -> {
+            CalendarEvent undated = calendarEvent(owner, null);
+            undated.setEventDate(null);
+            events.saveAndFlush(undated);
+        });
+        String scheduled = event.getEventDate().withNano(0).toString();
+        transaction.executeWithoutResult(status -> events.findById(event.getId()).orElseThrow()
+                .setEventDate(LocalDateTime.parse(scheduled)));
+        JsonNode page = data(owner, Map.of("resource", "calendarEvents", "type", "meeting", "from", scheduled, "to", scheduled));
+        assertEquals(1, page.path("unknownDateCount").asLong());
+        assertEquals(1, page.path("total").asLong());
+        assertEquals(event.getId(), page.path("records").get(0).path("id").asLong());
+        assertEquals(0, data(owner, Map.of("resource", "calendarEvents", "from",
+                LocalDateTime.parse(scheduled).plusSeconds(1).toString())).path("total").asLong());
+    }
+
+    @Test
+    void meetingQuestionsPassScheduledCalendarEvidenceThroughToComposition() throws Exception {
+        scriptProvider(List.of(Map.of("resource", "calendarEvents", "type", "meeting", "userId", owner.getId(),
+                "from", LocalDateTime.now().plusHours(12).toString())));
+        JsonNode answer = ask(owner, "Do I have any meetings coming up soon, and when exactly are they?", null);
+        JsonNode evidence = answer.path("retrieved").get(0);
+        assertEquals(1, evidence.path("total").asLong());
+        assertEquals(event.getId(), evidence.path("records").get(0).path("id").asLong());
+        assertEquals("eventDate", evidence.path("dateField").asText());
+        JsonNode retrieval = providerRequests.getFirst();
+        JsonNode schema = retrieval.path("tools").get(0).path("function").path("parameters").path("properties");
+        assertTrue(schema.has("type"));
+        assertTrue(schema.has("creatorId"));
+        assertTrue(schema.has("assignedUserId"));
+        assertTrue(retrieval.path("messages").get(0).path("content").asText().contains("Before reporting no upcoming"));
+        assertTrue(providerRequests.getLast().path("messages").get(0).path("content").asText()
+                .contains("Before reporting no upcoming"));
+        provider.verify();
+    }
+
+    @Test
+    void compositionCanCorrectAnEmptyAssigneeLookupWithTheAccessibleMeetingCalendar() throws Exception {
+        String answer = "Your next meeting is " + event.getTitle() + ".";
+        scriptProvider(List.of(Map.of("resource", "calendarEvents", "assignedUserId", owner.getId())),
+                false, List.of(answer), false, false,
+                List.of(Map.of("resource", "calendarEvents", "type", "meeting", "from", LocalDateTime.now().toString())));
+        mvc.perform(post("/api/ai/ask").header("Authorization", bearer(owner)).contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("question", "Do I have any meetings coming up soon?"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.answer").value(answer));
+        JsonNode support = mapper.readTree(providerRequests.getLast().path("messages").get(1).path("content").asText());
+        JsonNode initial = support.path("currentEvidence").get(0);
+        assertEquals(0, initial.path("total").asLong());
+        assertEquals(owner.getId(), initial.path("filters").path("assignedUserId").asLong());
+        JsonNode corrected = support.path("currentEvidence").get(1);
+        assertEquals(1, corrected.path("total").asLong());
+        assertEquals(event.getId(), corrected.path("records").get(0).path("id").asLong());
+        provider.verify();
+    }
+
+    @Test
     void generalPlanningQuestionsExplicitlyRetrieveEvidenceBeforeTheCompleteAnswer() throws Exception {
         String answer = "Define the scope, identify owners, and plan milestones.";
         scriptProvider(List.of(Map.of("resource", "projects")), false, List.of(answer), false);
